@@ -4166,9 +4166,10 @@ void shader_changed(const Native::ShaderOp& op) {
                  op.created ? "created" : "registered", g.frames, n);
 }
 
-RenderShader* host_shader(uint32_t object, bool vertex) {
+RenderShader* host_shader(uint32_t object, bool vertex, HostShader*& info) {
   if (!object) return nullptr;
   HostShader& hs = g.shaders[object];
+  info = &hs;
   if (hs.shader) return hs.shader.get();
   if (hs.missing) return nullptr;
   std::vector<uint8_t> blob;
@@ -6750,7 +6751,7 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
   }
   // Alpha test: the translated pixel shaders clip(alpha - threshold); only
   // GREATER / GREATER_EQUAL tests map onto that, others draw untested.
-  const DrawState st = read_state(dev);
+  const DrawState& st = g_draw_state;  // already decoded for this draw
   float threshold = 0.0f;
   if (st.alpha_test && (st.alpha_func == 4 || st.alpha_func == 6)) {
     threshold = st.alpha_ref > 1.0f ? st.alpha_ref / 255.0f : st.alpha_ref;
@@ -7202,9 +7203,9 @@ RenderPipeline* pipeline_for(uint64_t vs_hash, RenderShader* vs, uint64_t ps_has
                              const std::vector<Element>& els, RenderPrimitiveTopology topo) {
   const PipeRecord r = make_record(vs_hash, ps_hash, els, topo);
   const uint64_t key = XXH3_64bits(&r, sizeof(r));
-  const bool known = g.pipelines.count(key) != 0;
-  auto& p = g.pipelines[key];
-  if (p || known) return p.get();  // known && !p: creation failed before
+  auto [entry, inserted] = g.pipelines.try_emplace(key);
+  auto& p = entry->second;
+  if (!inserted) return p.get();  // nullptr records a failed creation
   std::vector<RenderInputElement> inputs;
   RenderInputSlot slot;
   const RenderGraphicsPipelineDesc d = describe_pipeline(r, vs, ps, inputs, slot);
@@ -7343,11 +7344,12 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     ~Total() { g.sect[4] += prof_ms() - t0; }
   } total{t_start};
   const uint32_t vs_obj = g32(dev + kDevVertexShader);
-  RenderShader* vs = host_shader(vs_obj, true);
+  HostShader *vertex_info = nullptr, *pixel_info = nullptr;
+  RenderShader* vs = host_shader(vs_obj, true, vertex_info);
   // No pixel shader: a depth-only draw (OutRun's shadow-map and depth passes),
   // drawn with a pipeline that has no pixel stage, as Xenos does.
   const uint32_t ps_obj = g32(dev + kDevPixelShader);
-  RenderShader* ps = ps_obj ? host_shader(ps_obj, false) : nullptr;
+  RenderShader* ps = ps_obj ? host_shader(ps_obj, false, pixel_info) : nullptr;
   if (!vs || (ps_obj && !ps)) {
     NTRACE("skip prim {} n {}: vs {:08X} {} ps {:08X} {}", prim, count, vs_obj, vs != nullptr,
            g32(dev + kDevPixelShader), ps != nullptr);
@@ -7372,15 +7374,15 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     }
     ++g.skipped; ++g.skip_reason[0]; return;
   }
+  HostShader& vsh = *vertex_info;
   {  // gpu_native_hide_vs: leave out draws with that vertex shader (debugging; read every draw)
     const std::string hide_vs = REXCVAR_GET(gpu_native_hide_vs);
-    if (!hide_vs.empty() && fmt::format("{:016X}", g.shaders[vs_obj].hash) == hide_vs) return;
+    if (!hide_vs.empty() && fmt::format("{:016X}", vsh.hash) == hide_vs) return;
   }
   {  // gpu_native_skip_ps: leave out draws with that pixel shader (debugging)
     static const std::string skip = REXCVAR_GET(gpu_native_skip_ps);
-    if (!skip.empty() && ps && fmt::format("{:016X}", g.shaders[ps_obj].hash) == skip) return;
+    if (!skip.empty() && ps && fmt::format("{:016X}", pixel_info->hash) == skip) return;
   }
-  HostShader& vsh = g.shaders[vs_obj];
   if (!vsh.container.empty()) {
     const uint32_t shader_off = __builtin_bswap32(*reinterpret_cast<const uint32_t*>(&vsh.container[24]));
     const uint32_t phys_off = __builtin_bswap32(*reinterpret_cast<const uint32_t*>(&vsh.container[shader_off]));
@@ -7415,9 +7417,10 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     std::vector<uint32_t> hoffsets_buf;
   };
   static thread_local DrawScratch scratch;
-  std::vector<Element>& els = scratch.els_buf;
-  if (from_shader) els.assign(vsh.inputs.begin(), vsh.inputs.end());
-  else els = read_decl(decl);
+  // Shader inputs remain unchanged until the next draw. Only the
+  // declaration path extends the layout for missing attributes.
+  if (!from_shader) scratch.els_buf = read_decl(decl);
+  const auto& els = from_shader ? vsh.inputs : scratch.els_buf;
   if (els.empty()) {
     static int logged = 0;
     if (logged++ < 4)
@@ -7438,7 +7441,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
         Element extra = els[0];
         extra.usage = in.usage;
         extra.index = in.index;
-        els.push_back(extra);
+        scratch.els_buf.push_back(extra);
       }
 
   UwMenu uw;  // menus in a frame other than 16:9: see ultrawide_menu
@@ -7628,7 +7631,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // Preserve the results only for this draw. Resolved images, pending jobs
   // and rewritten textures must still go through the commit path next draw.
   uint32_t slots[16]{};
-  const uint16_t sampled_units = vsh.sampled_units | (ps ? g.shaders.at(ps_obj).sampled_units : 0);
+  const uint16_t sampled_units = vsh.sampled_units | (ps ? pixel_info->sampled_units : 0);
   for (uint32_t s = 0; s < 16; ++s)
     if ((sampled_units & (1u << s)) && g_textures[s]) slots[s] = texture_slot(g_textures[s], true);
   const uint32_t* prepared_slots = slots;
@@ -7639,7 +7642,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
 #endif
   // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
   // (content hash, texture coordinates, screen box): the table's source.
-  if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
+  if (REXCVAR_GET(gpu_native_log_hud) && ps && pixel_info->hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
       !sources.empty() && sources[0].stride == 28 && vcount == 4) {
     uint32_t f[6];
     for (int i = 0; i < 6; ++i) f[i] = g32(g_textures[0] + 28 + i * 4);
@@ -7920,7 +7923,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     if (!g_paa.done) {
       if (g_draw_state.z_enable) ++g_paa.scene_draws;
       // Full-picture smoothing: the race's first HUD sprite (the 3D picture is finished).
-      if (ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_paa.scene_draws >= 200 &&
+      if (ps && pixel_info->hash == 0x4FD4F06E1F054D05ull && g_paa.scene_draws >= 200 &&
           REXCVAR_GET(gpu_native_post_aa) > 0)
         post_aa_apply();
     }
@@ -7933,22 +7936,22 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     g.depth_written = true;
     ++g.depth_gen;
   }
-  RenderPipeline* pipe = pipeline_for(g.shaders[vs_obj].hash, vs, ps ? g.shaders[ps_obj].hash : 0, ps, els, topo);
+  RenderPipeline* pipe = pipeline_for(vsh.hash, vs, ps ? pixel_info->hash : 0, ps, els, topo);
   if (g_foliage_a2c && REXCVAR_GET(gpu_native_foliage_log)) {  // (test: each shader pair Smooth Foliage changes, once)
     static std::unordered_set<uint64_t> seen;
     const DrawState& st = g_draw_state;
-    const uint64_t vh = g.shaders[vs_obj].hash, ph = g.shaders[ps_obj].hash;
+    const uint64_t vh = vsh.hash, ph = ps ? pixel_info->hash : 0;
     if (seen.insert(vh * 31 + ph * 7 + uint64_t(st.alpha_ref * 1000.0f)).second)
       REXKRNL_INFO("ORNATIVE smooth foliage changes: vs {:016X} ps {:016X} ref {} func {} blend {} mask {:X} z {} f{}",
                    vh, ph, st.alpha_ref, st.alpha_func, st.blend, st.write_mask, st.z_enable, st.z_func);
   }
   if (!pipe) { ++g.skipped; ++g.skip_reason[5]; return; }
-  g_vs_cb_bytes = g.shaders[vs_obj].cb_bytes;
-  g_ps_cb_bytes = ps ? g.shaders[ps_obj].cb_bytes : 16;
+  g_vs_cb_bytes = vsh.cb_bytes;
+  g_ps_cb_bytes = ps ? pixel_info->cb_bytes : 16;
   if (g_interp.on) {  // Frame Rate: what pairs this draw with the last frame's
     g_interp.next = {};
-    g_interp.next.vs = g.shaders[vs_obj].hash;
-    g_interp.next.ps = ps ? g.shaders[ps_obj].hash : 0;
+    g_interp.next.vs = vsh.hash;
+    g_interp.next.ps = ps ? pixel_info->hash : 0;
     g_interp.next.prim = prim;
     g_interp.next.count = count;
     g_interp.next.tex0 = g_textures[0];
@@ -7975,7 +7978,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
       if (!g_textures[t] && (g32(dev + 1152 + t * 24) & 3) == 2 && (g32(dev + 1152 + t * 24 + 4) & 0xFFFFF000u))
         tex += fmt::format(" s{}=(no SetTexture) fetch {:08X} {:08X}", t, g32(dev + 1152 + t * 24), g32(dev + 1152 + t * 24 + 4));
     NTRACE("draw#{} prim {} n {} verts {} vs {:016X} ps {:016X} z {}{} f{} cull {} blend {} {}/{}/{} mask {:X} at {} {}{}",
-           g.draws, prim, count, vcount, g.shaders[vs_obj].hash, (ps ? g.shaders[ps_obj].hash : 0),
+           g.draws, prim, count, vcount, vsh.hash, (ps ? pixel_info->hash : 0),
            st.z_enable, st.z_write ? "w" : "", st.z_func, st.cull, st.blend, st.src, st.dst, st.op, st.write_mask,
            st.alpha_test, st.alpha_func, tex);
     float vp[6];
@@ -8033,7 +8036,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     // A draw inside an occlusion query (or any draw of OutRun's world shader
     // FC6B81D3): where its first vertices land, as position x c64-c67 (its
     // world-view-projection rows), and its triangles' screen winding.
-    if ((g_occ.open >= 0 || g.shaders[vs_obj].hash == 0xFC6B81D38A23FD54ull) && pe < els.size()) {
+    if ((g_occ.open >= 0 || vsh.hash == 0xFC6B81D38A23FD54ull) && pe < els.size()) {
       float m[16];
       for (int i = 0; i < 16; ++i) { const uint32_t u = g32(dev + kDevVsConsts + 64 * 16 + i * 4); std::memcpy(&m[i], &u, 4); }
       std::string clip;
@@ -8131,9 +8134,22 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
       const uint32_t ref = g.bound_scene && g_draw_state.stencil ? g_draw_state.stencil_ref : 0;
       const std::array<float, 4> fac{factor[0], factor[1], factor[2], factor[3]};
       cmd_raw([ref, fac](RenderCommandList* c) {  // (kept for Frame Rate's replays)
-        const VkCommandBuffer cb = static_cast<VulkanCommandList*>(c)->vk;
+        auto* commands = static_cast<VulkanCommandList*>(c);
+        VkCommandBuffer cb = commands->vk;
+#ifdef OUTRUN_RG_ROTATE
+        auto& last = commands->lastDraw;
+        if (!last.factorsSet || last.reference != ref)
+          vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, ref);
+        if (!last.factorsSet || std::memcmp(last.factor, fac.data(), sizeof(last.factor))) {
+          vkCmdSetBlendConstants(cb, fac.data());
+          std::memcpy(last.factor, fac.data(), sizeof(last.factor));
+        }
+        last.reference = ref;
+        last.factorsSet = true;
+#else
         vkCmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, ref);
         vkCmdSetBlendConstants(cb, fac.data());
+#endif
       });
     } else {
 #if OUTRUN_D3D12
@@ -8154,11 +8170,11 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   RenderIndexBufferView ib(iref, icount * (narrow ? 2 : 4), narrow ? RenderFormat::R16_UINT : RenderFormat::R32_UINT);
   g.cmd->setIndexBuffer(&ib);
   begin_vulkan_query();
-  hang_op(kHangDraw, icount, vcount, prim, g.shaders[vs_obj].hash, ps ? g.shaders[ps_obj].hash : 0);
+  hang_op(kHangDraw, icount, vcount, prim, vsh.hash, ps ? pixel_info->hash : 0);
   g.cmd->drawIndexedInstanced(icount, 1, 0, 0, 0);
   if (g.prof_active)
     prof_mark(fmt::format("draw#{} prim {} idx {} verts {} vs {:016X} ps {:016X} blend {}", g.draws, prim, icount, vcount,
-                          g.shaders[vs_obj].hash, (ps ? g.shaders[ps_obj].hash : 0), g_draw_state.blend));
+                          vsh.hash, (ps ? pixel_info->hash : 0), g_draw_state.blend));
   ++g.draws;
 }
 

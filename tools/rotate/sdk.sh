@@ -57,7 +57,7 @@ case "$1" in
     for dep in plume XenosRecomp; do
       test -e "out/dependencies/$dep" || ln -s "$OUTRUN_ROOT/src/$dep" "out/dependencies/$dep"
     done
-    patch_series "$OUTRUN_ROOT/src/plume" plume plume-android plume-rotate plume-rotate-ubo
+    patch_series "$OUTRUN_ROOT/src/plume" plume plume-android plume-rotate plume-rotate-ubo plume-rotate-state
     patch_series "$OUTRUN_ROOT/src/XenosRecomp" xenosrecomp
     ;;
   host)

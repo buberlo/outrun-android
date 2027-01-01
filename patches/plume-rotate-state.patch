@@ -1,0 +1,99 @@
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -295,6 +295,18 @@
+
+     struct VulkanCommandList : RenderCommandList {
+         VkCommandBuffer vk = VK_NULL_HANDLE;
++#ifdef OUTRUN_RG_ROTATE
++        // Every pipeline in this backend has dynamic viewport, scissor,
++        // stencil reference and blend constants. All are per recording.
++        struct {
++            VkPipeline pipeline = VK_NULL_HANDLE;
++            VkViewport viewport{};
++            VkRect2D scissor{};
++            float factor[4]{};
++            uint32_t reference{};
++            bool viewportSet = false, scissorSet = false, factorsSet = false;
++        } lastDraw;
++#endif
+         VkCommandPool commandPool = VK_NULL_HANDLE;
+         VulkanCommandQueue *queue = nullptr;
+         const VulkanFramebuffer *targetFramebuffer = nullptr;
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -2833,6 +2833,9 @@
+
+     void VulkanCommandList::begin() {
+         vkResetCommandBuffer(vk, 0);
++#ifdef OUTRUN_RG_ROTATE
++        lastDraw = {};
++#endif
+
+         VkCommandBufferBeginInfo beginInfo = {};
+         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+@@ -2990,6 +2993,10 @@
+         }
+         case VulkanPipeline::Type::Graphics: {
+             const VulkanGraphicsPipeline *graphicsPipeline = static_cast<const VulkanGraphicsPipeline *>(interfacePipeline);
++#ifdef OUTRUN_RG_ROTATE
++            if (lastDraw.pipeline == graphicsPipeline->vk) break;
++            lastDraw.pipeline = graphicsPipeline->vk;
++#endif
+             vkCmdBindPipeline(vk, VK_PIPELINE_BIND_POINT_GRAPHICS, graphicsPipeline->vk);
+             break;
+         }
+@@ -3077,6 +3084,14 @@
+             // Input slots aren't actually used by Vulkan as the stride is baked into the pipeline, but we validate it for the sake of consistency with D3D12.
+             assert(inputSlots != nullptr);
+
++#ifdef OUTRUN_RG_ROTATE
++            if (viewCount == 1 && views[0].buffer.ref) {
++                const auto buffer = static_cast<const VulkanBuffer *>(views[0].buffer.ref)->vk;
++                const VkDeviceSize offset = views[0].buffer.offset;
++                vkCmdBindVertexBuffers(vk, startSlot, 1, &buffer, &offset);
++                return;
++            }
++#endif
+             thread_local std::vector<VkBuffer> bufferVector;
+             thread_local std::vector<VkDeviceSize> offsetVector;
+             bufferVector.clear();
+@@ -3106,11 +3121,19 @@
+
+             if (!viewportVector.empty()) {
+                 vkCmdSetViewport(vk, 0, uint32_t(viewportVector.size()), viewportVector.data());
++#ifdef OUTRUN_RG_ROTATE
++                lastDraw.viewportSet = false;
++#endif
+             }
+         }
+         else {
+             // Single element fast path.
+             VkViewport viewport = VkViewport{ viewports[0].x, viewports[0].y, viewports[0].width, viewports[0].height, viewports[0].minDepth, viewports[0].maxDepth };
++#ifdef OUTRUN_RG_ROTATE
++            if (lastDraw.viewportSet && !memcmp(&lastDraw.viewport, &viewport, sizeof(viewport))) return;
++            lastDraw.viewport = viewport;
++            lastDraw.viewportSet = true;
++#endif
+             vkCmdSetViewport(vk, 0, 1, &viewport);
+         }
+     }
+@@ -3126,11 +3149,19 @@
+
+             if (!scissorVector.empty()) {
+                 vkCmdSetScissor(vk, 0, uint32_t(scissorVector.size()), scissorVector.data());
++#ifdef OUTRUN_RG_ROTATE
++                lastDraw.scissorSet = false;
++#endif
+             }
+         }
+         else {
+             // Single element fast path.
+             VkRect2D scissor = VkRect2D{ VkOffset2D{ scissorRects[0].left, scissorRects[0].top }, VkExtent2D{ uint32_t(scissorRects[0].right - scissorRects[0].left), uint32_t(scissorRects[0].bottom - scissorRects[0].top) } };
++#ifdef OUTRUN_RG_ROTATE
++            if (lastDraw.scissorSet && !memcmp(&lastDraw.scissor, &scissor, sizeof(scissor))) return;
++            lastDraw.scissor = scissor;
++            lastDraw.scissorSet = true;
++#endif
+             vkCmdSetScissor(vk, 0, 1, &scissor);
+         }
+     }
