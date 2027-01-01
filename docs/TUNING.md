@@ -117,6 +117,6 @@ nothing, so leave it alone otherwise.
 | Device | Graphics | System | Render Scale | Race, on screen | By |
 |---|---|---|---|---|---|
 | Galaxy A70 | Adreno 612, Turnip | Android 15 | 50%, AA 2x | 46 FPS full screen, 51 FPS in 16:9, 56 FPS upright | this project |
-| RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1×, 720×720 output | A 34 FPS driving target gave 33.9 FPS on average and a 31 FPS minimum over 87.09 s from Palm Beach into Bay Area after a long idle. Android confirmed 2,956 distinct displayed frames. A previous warm test recorded a 28 FPS low. Sustained performance remains open. | [Rotate tests](RG-ROTATE.md) |
+| RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1×, 720×720 output | A 34 FPS driving limit and race profile held 31 FPS minimum and 33.92 FPS average in two 185-second attempts. The updated runtime reduced GPU command thread CPU use from 12.08% to 1.97% of a core. Both attempts timed out in Bay Area. | [Rotate tests](RG-ROTATE.md#two-complete-attempts-on-the-left-fork) |
 
 Tried another one? Add a row.

@@ -110,6 +110,8 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Same APK, 34 FPS driving limit | 2534–5457 | 33.6 | 28 | 33.2 ms | 66.4 ms | 490 MiB | 33.5–33.6 °C |
 | Cached vertex layouts and shader slots, sampler lookup changes, 34 FPS | 2446–5401 | 33.9 | 31 | 33.2 ms | 99.6 ms | 489 MiB | 32.4–33.4 °C |
 | Same APK, bounded recovery at 34 FPS | 2452–5418 | 34.0 | 31 | 33.2 ms | 83.0 ms | 490 MiB | 33.4–33.6 °C |
+| Refreshed profile, 34 FPS with recovery off | 2455–5409 | 33.9 | 31 | 33.2 ms | 83.0 ms | 499 MiB | 33.3–33.6 °C |
+| Same game library with precise SDK waits | 2456–5410 | 33.9 | 31 | 33.2 ms | 83.0 ms | 498 MiB | 33.5–33.6 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -200,6 +202,19 @@ The SDK's alertable wait loop checks for callbacks at most a millisecond apart w
 Run `bash tools/rotate/check-arm64.sh "$SERIAL" --runtime` after installing the APK. In addition to the standalone tests, this runs signal, timeout, auto-reset and multi-event checks against the installed SDK. It reports thread CPU time as well as elapsed time for one hundred 5 ms alertable waits. Run it outside timed races.
 
 On this unit the original runtime used 61.87 ms of thread CPU during 502.21 ms elapsed. With the patch the same probe used 4.87 ms during 509.35 ms. Both passed the functional checks. The two signed APKs used the same compiler profile. Only `librexruntime.so` differed among the packaged files outside signing metadata.
+
+### Two complete attempts on the left fork
+
+Both builds used a fresh 88-second race profile with 17,975 functions. LLVM discarded counts for the swap hook, which contains a training-only call. Both used the default 34 FPS driving target with recovery off. In the 87-second Palm Beach comparison above, Android confirmed 2,955 frames in each run and the race reached Bay Area at 1:21.38 both times. The PSS and temperature columns cover the entire capture, including Bay Area and the return to the menu.
+
+The table below uses `races.py` over the entire attempt from the start line through the return to the main menu. The accelerator was held with no steering. Both runs timed out in Bay Area. All display timestamps matched SurfaceFlinger with no skipped presentation IDs, repeated guest frames or one-second windows below 30 FPS. The game wrote its save at the end of the first attempt. The updated APK read it at the title screen.
+
+| SDK | Presentation IDs | Matched frames | Marker duration | Race clock | Mean FPS | Lowest 1 s FPS | Gaps ≤34 ms | p95 gap | Longest gap |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Original waits | 2461–8751 | 6,291 | 184.859 s | 3:04.86 | 33.92 | 31 | 98.25% | 33.2 ms | 99.5 ms |
+| Precise waits | 2463–8751 | 6,289 | 184.818 s | 3:04.82 | 33.92 | 31 | 98.09% | 33.2 ms | 83.0 ms |
+
+The GPU command thread spent 12.08% of one core in the first run and 1.97% in the second, measured using changes in the thread's user and kernel CPU ticks over 51.18 s and 51.17 s beginning about 21 s into driving. The CPU saving is measurable even though the two attempts had the same frame rate. The SoC sensor peaked at 79.6 and 81.2 °C respectively, with a CPU 6 ceiling of 1,872 MHz throughout the samples.
 
 ### Guest math checks
 
