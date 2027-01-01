@@ -594,7 +594,12 @@ inline uint8_t* gmem() {
 }
 // A guest address as the recompiled code reads it: on Windows the SDK maps the 0xE0000000+
 // physical heap 4 KB on (rex::memory PhysicalHostOffset). OutRun keeps D3D objects there.
+#ifdef OUTRUN_RG_ROTATE
+// Same unshifted physical view as ReXGlue's generated Android loads on 4 KiB pages.
+inline uint8_t* gptr(uint32_t a) { return gmem() + a; }
+#else
 inline uint8_t* gptr(uint32_t a) { return gmem() + a + (a >= 0xE0000000u ? outrun::E0HostOffset() : 0u); }
+#endif
 inline uint32_t g32(uint32_t a) {
   uint32_t v;
   std::memcpy(&v, gptr(a), 4);
@@ -6551,7 +6556,7 @@ void exact_depth(uint32_t consts) {  // (guest memory)
   }
 }
 
-void set_common_state(uint32_t dev) {
+void set_common_state(uint32_t dev, const uint32_t* prepared_slots) {
   // The root signature and the bindless tables stay bound for the whole
   // command list (re-setting them every draw reset all root bindings).
   if (!g.layout_bound) {
@@ -6671,7 +6676,7 @@ void set_common_state(uint32_t dev) {
   outrun::rotate::Material material;
 #endif
   for (uint32_t s = 0; s < 16; ++s) {
-    sh[s] = texture_slot(g_textures[s]);       // Texture2D descriptor index
+    sh[s] = prepared_slots && prepared_slots[s] ? prepared_slots[s] : texture_slot(g_textures[s]);
     // TextureCube descriptor index (XenosRecomp's shared constants: 2D at s, 3D
     // at 16 + s, cube at 32 + s, sampler at 48 + s): an uploaded cube map, or a
     // resolve into one (a 2D resolve never, whatever the texture object says).
@@ -7565,7 +7570,17 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   }
   // Textures first (their uploads may flush the ring), then room for this
   // draw's vertices, indices and constants in one go.
+#ifdef OUTRUN_RG_ROTATE
+  // Preserve the results only for this draw. Resolved images, pending jobs
+  // and rewritten textures must still go through the commit path next draw.
+  uint32_t slots[16]{};
+  for (uint32_t s = 0; s < 16; ++s)
+    if (g_textures[s]) slots[s] = texture_slot(g_textures[s], true);
+  const uint32_t* prepared_slots = slots;
+#else
+  const uint32_t* prepared_slots = nullptr;
   for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
+#endif
   // gpu_native_log_hud: each texture cell the HUD sprite shader draws, once
   // (content hash, texture coordinates, screen box): the table's source.
   if (REXCVAR_GET(gpu_native_log_hud) && ps && g.shaders[ps_obj].hash == 0x4FD4F06E1F054D05ull && g_textures[0] &&
@@ -7603,7 +7618,9 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     }
   }
   for (uint32_t s = 0; s < 16; ++s)
-    if (texture_pending(g_textures[s])) { ++g.skipped; ++g.skip_reason[6]; return; }
+    if ((!prepared_slots || !prepared_slots[s]) && texture_pending(g_textures[s])) {
+      ++g.skipped; ++g.skip_reason[6]; return;
+    }
   ensure_room(uint64_t(host_stride) * vcount + uint64_t(icount) * 4 + 16384);
   // Static geometry is decoded once and kept in a GPU buffer, found again by
   // the draw's layout and source range and checked against an xxHash of the
@@ -7885,7 +7902,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     g_interp.next.vp = vph;
     g_interp.next_pending = true;
   }
-  set_common_state(dev);
+  set_common_state(dev, prepared_slots);
   if (uw_on) set_ultrawide_scissor(dev, uw);
   g_interp.next_pending = false;
   if (tracing()) {

@@ -9,6 +9,9 @@
 #if defined(__ANDROID__)
 
 #include <android/log.h>
+#ifdef OUTRUN_RG_ROTATE
+#include <SDL3/SDL_hints.h>
+#endif
 #include <dirent.h>
 #include <dlfcn.h>
 #include <elf.h>
@@ -200,6 +203,12 @@ void AndroidPrepare() {
       }
   }
   if (std::freopen("console.txt", "w", stdout)) setvbuf(stdout, nullptr, _IOLBF, 0);
+#ifdef OUTRUN_RG_ROTATE
+  // The SDK uses SDL_WaitEvent. On Android each poll sentinel posts a
+  // lifecycle wake, which can keep this thread pumping without any input.
+  // SDL has already copied its environment by the time AndroidPrepare runs.
+  SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
+#endif
   if (std::freopen("console.txt", "a", stderr)) setvbuf(stderr, nullptr, _IOLBF, 0);
   // The SDK opens its GPU plugin beside the "executable": link it from the APK's library folder.
   Dl_info self{};

@@ -118,5 +118,6 @@ nothing, so leave it alone otherwise.
 |---|---|---|---|---|---|
 | Galaxy A70 | Adreno 612, Turnip | Android 15 | 50%, AA 2x | 46 FPS full screen, 51 FPS in 16:9, 56 FPS upright | this project |
 | RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1x, 720×720 output | Installed build, 28.0 displayed FPS over 87.1 s from Palm Beach into Bay Area, slowest second 16 FPS. Best mean in testing was 31.0 with a 10 FPS low | [Rotate tests](RG-ROTATE.md) |
+| RG Rotate | Mali-G52, stock Vulkan | Android 12 | 50%, 1×, 720×720 output | SDL sentinel disabled, texture slots reused per draw. 28.8 FPS over 87.08 s, slowest second 19 FPS, p95 gap 49.8 ms, max 116.1 ms. All 2,509 timestamps matched SurfaceFlinger. | Rotate profiling |
 
 Tried another one? Add a row.
