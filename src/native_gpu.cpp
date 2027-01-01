@@ -103,6 +103,7 @@
 #include "rotate/vulkan_bindings.h"
 #include "rotate/used_units.h"
 #include "rotate/constant_cache.h"
+#include "rotate/shared_constants.h"
 #include "rotate/guest_math.h"
 #include "rotate/vertex_layout.h"
 #include "rotate/pacer.h"
@@ -6782,43 +6783,52 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
     swap_copy(reinterpret_cast<uint8_t*>(g_interp.next.c.data()), dev + kDevVsConsts, bytes);
   }
   if (vs == UINT64_MAX || ps == UINT64_MAX) return;
-  alignas(16) uint32_t sh[128] = {};
 #ifdef OUTRUN_RG_ROTATE
+  outrun::rotate::SharedConstants sh;
+  constexpr size_t shared_bytes = sh.size;
+  auto& vars = sh.words;
+  constexpr uint32_t first_sampler = 0;
   outrun::rotate::Material material;
   // All descriptors must be valid, even if a shader samples just one.
   material.flat.fill(g.textures->views[0]);
   material.volume.fill(static_cast<VulkanTexture*>(g.white_volume.get())->imageView);
   material.cube.fill(g.textures->views[g.white_cube_slot]);
   material.sampler.fill(g.samplers->handles[0]);
-  for (uint32_t i = 0; i < 64; ++i) sh[i] = i % 16;
   for (unsigned mask = sampled_units; mask; mask &= mask - 1) {
     const unsigned s = __builtin_ctz(mask);
     if (!g_textures[s]) continue;
 #else
+  alignas(16) uint32_t sh[128] = {};
+  constexpr size_t shared_bytes = sizeof(sh);
+  uint32_t* vars = sh + 64;
+  const auto& first_sampler = sh[48];
   for (uint32_t s = 0; s < 16; ++s) {
 #endif
-    sh[s] = prepared_slots && prepared_slots[s] ? prepared_slots[s] : texture_slot(g_textures[s]);
+    const uint32_t slot = prepared_slots && prepared_slots[s] ? prepared_slots[s] : texture_slot(g_textures[s]);
     // TextureCube descriptor index (XenosRecomp's shared constants: 2D at s, 3D
     // at 16 + s, cube at 32 + s, sampler at 48 + s): an uploaded cube map, or a
     // resolve into one (a 2D resolve never, whatever the texture object says).
     uint32_t cube_slot = g.white_cube_slot;
-    if (g_textures[s] && sh[s]) {
+    if (g_textures[s] && slot) {
       if (const ResolvedTexture* r = resolved_for(g_textures[s])) {
-        if (r->cube) cube_slot = sh[s];
+        if (r->cube) cube_slot = slot;
       } else if (((g32(g_textures[s] + 48) >> 9) & 3) == 3) {
-        cube_slot = sh[s];
+        cube_slot = slot;
       }
     }
-    sh[32 + s] = cube_slot;
-    sh[48 + s] = sampler_slot(dev, s, g_textures[s]);  // sampler descriptor index
+    const uint32_t sampler = sampler_slot(dev, s, g_textures[s]);
 #ifdef OUTRUN_RG_ROTATE
-    material.flat[s] = g.textures->views[sh[s] == cube_slot ? 0 : sh[s]];
-    material.imageId[s] = g.textures->ids[sh[s]];
+    material.flat[s] = g.textures->views[slot == cube_slot ? 0 : slot];
+    material.imageId[s] = g.textures->ids[slot];
     material.cube[s] = g.textures->views[cube_slot];
-    material.sampler[s] = g.samplers->handles[sh[48 + s]];
-    sh[s] = sh[16 + s] = sh[32 + s] = sh[48 + s] = s;
+    material.sampler[s] = g.samplers->handles[sampler];
+#else
+    sh[s] = slot;
+    sh[32 + s] = cube_slot;
+    sh[48 + s] = sampler;
 #endif
   }
+  // Registers c16..c18 begin at word 64 in the full shared block.
   // Alpha test: the translated pixel shaders clip(alpha - threshold); only
   // GREATER / GREATER_EQUAL tests map onto that, others draw untested.
   const DrawState& st = g_draw_state;  // already decoded for this draw
@@ -6827,21 +6837,21 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
     threshold = st.alpha_ref > 1.0f ? st.alpha_ref / 255.0f : st.alpha_ref;
     if (st.alpha_func == 4) threshold += 1.0f / 512.0f;
   }
-  std::memcpy(&sh[68], &threshold, 4);  // g_AlphaThreshold (c17.x)
+  std::memcpy(&vars[4], &threshold, 4);  // g_AlphaThreshold (c17.x)
   if (g_foliage_a2c && REXCVAR_GET(gpu_native_foliage_test) != 2) {  // Smooth foliage: no hard clip; the shader turns alpha into coverage around the threshold
-    std::memcpy(&sh[70], &threshold, 4);  // g_NativeA2CThreshold (c17.z)
+    std::memcpy(&vars[6], &threshold, 4);  // g_NativeA2CThreshold (c17.z)
     const DrawState& fst = g_draw_state;
     const int fwmax = std::clamp(REXCVAR_GET(gpu_native_foliage_fw_max), 0, 65535);
     const bool soft = fst.blend && REXCVAR_GET(gpu_native_foliage_blend) == 2 && !(fst.write_mask & 8);
-    sh[71] = uint32_t(g.scene_msaa.sampleCount) | (soft ? 256u : 0u) | (uint32_t(fwmax) << 16);  // g_NativeA2CSamples (c17.w)
+    vars[7] = uint32_t(g.scene_msaa.sampleCount) | (soft ? 256u : 0u) | (uint32_t(fwmax) << 16);  // g_NativeA2CSamples (c17.w)
     const float none = 0.0f;
-    std::memcpy(&sh[68], &none, 4);
+    std::memcpy(&vars[4], &none, 4);
   }
-  sh[64] = (g32(dev + kDevVsBools) & 0xFFFF) | ((g32(dev + kDevPsBools) & 0xFFFF) << 16);  // g_Booleans
-  sh[65] = 0;  // g_SwappedTexcoords (16-bit components are fixed on upload)
-  sh[69] = g_spec_bits | (g_foliage_a2c && REXCVAR_GET(gpu_native_foliage_test) != 2 ? 8u : 0u);  // g_NativeSpecConstants (c17.y; bit 3 Smooth foliage)
-  NTRACE("  bools {:08X} alpha ref {} threshold {} sampler0 slot {} fetch d0 {:08X} d3 {:08X}", sh[64], st.alpha_ref,
-         threshold, sh[48], g32(dev + 1152), g32(dev + 1152 + 12));
+  vars[0] = (g32(dev + kDevVsBools) & 0xFFFF) | ((g32(dev + kDevPsBools) & 0xFFFF) << 16);  // g_Booleans
+  vars[1] = 0;  // g_SwappedTexcoords (16-bit components are fixed on upload)
+  vars[5] = g_spec_bits | (g_foliage_a2c && REXCVAR_GET(gpu_native_foliage_test) != 2 ? 8u : 0u);  // g_NativeSpecConstants (c17.y; bit 3 Smooth foliage)
+  NTRACE("  bools {:08X} alpha ref {} threshold {} sampler0 slot {} fetch d0 {:08X} d3 {:08X}", vars[0], st.alpha_ref,
+         threshold, first_sampler, g32(dev + 1152), g32(dev + 1152 + 12));
   if (tracing()) {
     const float* c = reinterpret_cast<const float*>(cbase + vs);  // (GoldenEye read the upload ring here)
     std::string guest;
@@ -6879,7 +6889,7 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
   ++((g32(dev + kDevVtxCntl) & 1) ? g.centre1_draws : g.centre0_draws);  // (frame trace: per-centre counts)
   float pos[4] = {1.0f, 1.0f, half ? 1.0f / kGuestW : 0.0f, half ? -1.0f / kGuestH : 0.0f};
   if (!vte) { pos[0] = 2.0f / kGuestW; pos[1] = -2.0f / kGuestH; pos[2] = -1.0f + pos[2]; pos[3] = 1.0f + pos[3]; }
-  std::memcpy(&sh[72], pos, sizeof(pos));
+  std::memcpy(&vars[8], pos, sizeof(pos));
   // The shared block (texture and sampler slots, booleans, alpha threshold, position scale) is
   // the same for runs of draws: like the shader constants, a block already in this submission
   // is reused. Each frame's constants are copied to GPU memory before its draws, and these
@@ -6887,14 +6897,18 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
   uint64_t shared = UINT64_MAX;
   {
 #ifdef OUTRUN_RG_ROTATE
-    const uint64_t key = XXH3_64bits(sh, sizeof(sh)) ^ 0x53484152454Dull;
+    const uint64_t key = XXH3_64bits(sh.words, sizeof(sh.words)) ^ 0x53484152454Dull;
 #else
     const uint64_t key = XXH3_64bits_withSeed(sh, sizeof(sh), 0x53484152454Dull);  // ("SHAREM": its own keys)
 #endif
     const auto it = g.const_dedup.find(key);
     if (it != g.const_dedup.end()) shared = it->second;
-    else if ((shared = const_alloc(sizeof(sh))) != UINT64_MAX) {
-      std::memcpy(cbase + shared, sh, sizeof(sh));
+    else if ((shared = const_alloc(shared_bytes)) != UINT64_MAX) {
+#ifdef OUTRUN_RG_ROTATE
+      sh.upload(cbase + shared);
+#else
+      std::memcpy(cbase + shared, sh, shared_bytes);
+#endif
       g.const_dedup[key] = shared;
     }
   }
@@ -6906,7 +6920,7 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
         static_cast<VulkanCommandList*>(real_cmd())->vk, layout->vk,
         layout->descriptorSetLayouts[0]->vk, layout->descriptorSetLayouts[1]->vk, material,
         {static_cast<VulkanBuffer*>(g.const_gpu[g.slot].get())->vk, {vs, ps, shared},
-         {4096, 3584, sizeof(sh)}});
+         {4096, 3584, shared_bytes}});
     if (result != VK_SUCCESS) {
       REXKRNL_ERROR("Rotate: binding draw resources failed ({})", int(result));
       throw std::runtime_error("Vulkan draw descriptors unavailable");

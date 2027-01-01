@@ -37,12 +37,15 @@ The built-in pad routes through the same virtual SDL controller as the original 
 ## Tests
 
 ```bash
+bash tools/rotate/check-arm64.sh "$SERIAL"
 bash tools/rotate/build-probe.sh
 python3 tools/rotate/test-probe.py "$SERIAL"
 python3 -m unittest discover -s tests/rotate
 ```
 
-The independent test needs the screen awake. It presents 2D, 3D and cube textures with depth and blending, then checks the four quadrants at launch and after Home and resume. It has a separate package ID.
+The ARM64 checks compile with the Android NDK and run in a temporary directory on the selected Rotate. They test the CPU code and mock the Vulkan calls. They do not need the game or run a benchmark.
+
+The independent graphics test needs the screen awake. It presents 2D, 3D and cube textures with depth and blending, then checks the four quadrants at launch and after Home and resume. It has a separate package ID.
 
 For a timed race, put `OUTRUN_ROTATE_TIMING=1` in the app's private `files/game/env.txt` before launch. Preserve any previous values and restore the file after the test. This opts into VK_GOOGLE_display_timing. Each ROTATE_DISPLAY log entry records a presentation ID, guest refresh ID and actual display timestamp in nanoseconds. Compare the same uninterrupted section with SurfaceFlinger latency observations. To score, run `python3 tools/rotate/score.py LOG FIRST_ID LAST_ID` on a single log covering that driving segment. It rejects missing IDs and counts repeated game refreshes once. The threshold is 30 displayed FPS overall and in each one-second window starting every 100 ms. Report the game clock and pauses separately. A short passing interval only establishes performance in that interval.
 
@@ -126,6 +129,8 @@ The Rotate caches host formats, offsets, stream order and fetch strides for the 
 An ARM64 host comparison against the ordinary vertex decoder matched 18,432 buffers covering offset inputs, variable counts, padding, byte orders and formats. Tightly packed, directly compatible layouts use a contiguous word swap. Components requiring conversion or remapping still use the ordinary decoder.
 
 The renderer can keep descriptor sets between submissions in the same frame slot. A set already used by a draw stays immutable until the slot fence completes. A fresh texture assignment carries a new ID so the driver can recycle an image view handle safely. The mock test covers repeated binds, handle reuse, collisions exceeding one pool and allocation failure. The game test reached Bay Area at 1:21.41, with 2,879 matched presentations and 52 of 861 windows under 30 FPS. The lowest window began at 29.6 s. Three of the periodic samples had a 1,482 MHz big-core limit and the rest were 1,228 MHz.
+
+On the Rotate the shared shader constant block always maps each of the four arrays to slots 0 through 15. Only registers c16 through c18 change. Cache lookups now read these 48 bytes and construct the original 512-byte block only on a miss. The on-device test reproduced all 512 bytes on 10,000 synthetic blocks, including the zero padding and surrounding guards. Nine standalone ARM64 tests passed. A separate low-priority timing loop on the Rotate with one upload in 32 draws took a median 176.5 ns for the old packing and lookup key and 40.6 ns for the shorter version across five repetitions. This isolates a single operation. It does not measure race performance.
 
 ### Driver pipeline cache
 
