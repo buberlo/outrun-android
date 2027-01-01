@@ -2,8 +2,8 @@
 // Shared by the Android renderer and the on-device, game-independent compatibility test.
 // Include Vulkan (or volk) first. Sets are immutable for the lifetime of a submission.
 #include <array>
+#include <bit>
 #include <cstdint>
-#include <functional>
 #include <vector>
 
 namespace outrun::rotate {
@@ -40,12 +40,16 @@ struct Bindings {
   VkBuffer uniformBuffer{};
 
   static unsigned bucket(const Material& m) {
-    size_t hash = 0;
+    // The NDK hashes each opaque pointer separately with std::hash. Mix
+    // the handles in one pass instead. A hit still compares every field.
+    static_assert(std::has_single_bit(cacheSize));
+    uint64_t views = 0, samplers = 0;
     for (unsigned i = 0; i < kUnits; ++i) {
-      hash = hash * 31 + m.imageId[i];
-      hash = hash * 31 + std::hash<VkSampler>{}(m.sampler[i]);
+      views = views * 31 + m.imageId[i];
+      samplers = samplers * 31 + std::bit_cast<uint64_t>(m.sampler[i]);
     }
-    return (hash ^ (hash >> 9) ^ (hash >> 20)) % cacheSize;
+    const uint64_t mix = views ^ std::rotl(samplers, 19);
+    return (mix * 0x9E3779B97F4A7C15ull) >> (64 - std::bit_width(cacheSize - 1));
   }
 
   Bindings() = default;

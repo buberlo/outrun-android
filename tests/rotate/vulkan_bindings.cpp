@@ -9,8 +9,10 @@ static uintptr_t nextHandle = 1;
 static unsigned allocated, updates, destroyed;
 static VkDescriptorSet uniforms;
 static VkImageView expected;
+static VkSampler expected_sampler;
 static std::unordered_set<VkDescriptorSet> recorded;
 static std::unordered_map<VkDescriptorSet, VkImageView> contents;
+static std::unordered_map<VkDescriptorSet, VkSampler> samplers;
 static bool fail;
 
 PFN_vkCreateDescriptorPool vkCreateDescriptorPool = [](VkDevice, const VkDescriptorPoolCreateInfo*,
@@ -36,12 +38,14 @@ PFN_vkUpdateDescriptorSets vkUpdateDescriptorSets = [](VkDevice, uint32_t count,
   if (!uniforms) uniforms = writes[4].dstSet;
   for (unsigned i = 0; i < count; ++i) assert(!recorded.contains(writes[i].dstSet));
   contents[writes[0].dstSet] = writes[0].pImageInfo[0].imageView;
+  samplers[writes[3].dstSet] = writes[3].pImageInfo[kUnits-1].sampler;
   ++updates;
 };
 PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets = [](VkCommandBuffer, VkPipelineBindPoint, VkPipelineLayout,
     uint32_t, uint32_t count, const VkDescriptorSet* sets, uint32_t n, const uint32_t* offsets) {
   assert(count == 2 && sets[1] == uniforms && n == 3 && offsets[1] == 256);
   assert(contents.at(sets[0]) == expected);
+  assert(samplers.at(sets[0]) == expected_sampler);
   recorded.insert(sets[0]);
   recorded.insert(sets[1]);
 };
@@ -73,6 +77,12 @@ int main() {
   ++m.imageId[0]; // Same handle, new underlying image
   assert(draw(1) == VK_SUCCESS && updates == 597);
   assert(draw(1) == VK_SUCCESS && updates == 597);
+  // An aligned sampler handle in the last slot is the only difference.
+  for (uintptr_t handle : {0x4000u, 0x5000u, 0x4000u}) {
+    expected_sampler = m.sampler.back() = reinterpret_cast<VkSampler>(handle);
+    assert(draw(1) == VK_SUCCESS);
+  }
+  assert(updates == 599);
   buffers.offsets[2] = uint64_t(UINT32_MAX) + 1;
   assert(draw(1) == VK_ERROR_INITIALIZATION_FAILED);
   heap.release();
