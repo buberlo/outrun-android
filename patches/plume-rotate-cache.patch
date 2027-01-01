@@ -1,0 +1,57 @@
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -29,6 +29,9 @@
+ #define VK_ENABLE_BETA_EXTENSIONS
+
+ #include <volk.h>
++#ifdef OUTRUN_RG_ROTATE
++#include "rotate/pipeline_cache.h"
++#endif
+
+ #ifdef __clang__
+ #pragma clang diagnostic push
+@@ -418,6 +421,10 @@
+     };
+
+     struct VulkanDevice : RenderDevice {
++#ifdef OUTRUN_RG_ROTATE
++        outrun::rotate::PipelineCache rotateCache;
++        size_t rotateLoaded = 0;
++#endif
+         VkDevice vk = VK_NULL_HANDLE;
+         VulkanInterface *renderInterface = nullptr;
+         VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -1689,7 +1689,11 @@
+         pipelineInfo.layout = pipelineLayout->vk;
+         pipelineInfo.renderPass = renderPass;
+
++#ifdef OUTRUN_RG_ROTATE
++        VkResult res = device->rotateCache.create(device->vk, pipelineInfo, &vk);
++#else
+         VkResult res = vkCreateGraphicsPipelines(device->vk, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &vk);
++#endif
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "vkCreateGraphicsPipelines failed with error code 0x%X.\n", res);
+             return;
+@@ -4135,6 +4139,9 @@
+             return;
+         }
+
++#ifdef OUTRUN_RG_ROTATE
++        rotateLoaded = rotateCache.open(vk, physicalDeviceProperties);
++#endif
+         for (uint32_t i = 0; i < queueFamilyCount; i++) {
+             for (uint32_t j = 0; j < queueFamilies[i].queues.size(); j++) {
+                 vkGetDeviceQueue(vk, i, j, &queueFamilies[i].queues[j].vk);
+@@ -4518,6 +4525,9 @@
+         }
+
+         if (vk != VK_NULL_HANDLE) {
++#ifdef OUTRUN_RG_ROTATE
++            rotateCache.close(vk);
++#endif
+             vkDestroyDevice(vk, nullptr);
+             vk = VK_NULL_HANDLE;
+         }

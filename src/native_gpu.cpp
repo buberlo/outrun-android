@@ -7198,6 +7198,13 @@ void warm_pipelines() {
     work();
     for (std::thread& t : helpers) t.join();
     made += ready.size();
+#ifdef OUTRUN_RG_ROTATE
+    if (g_vulkan && before == 0 && made) {
+      auto* device = static_cast<VulkanDevice*>(g.device.get());
+      const size_t saved = device->rotateCache.save(device->vk, device->physicalDeviceProperties);
+      REXKRNL_INFO("Rotate pipeline cache: loaded {} bytes, saved {} bytes", device->rotateLoaded, saved);
+    }
+#endif
     todo = std::move(later);
     // (A line when it starts, when all are made, and at most every 5 s between: it runs again after
     // each batch of translations, many times while a first run's start translates them.)

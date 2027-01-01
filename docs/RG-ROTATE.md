@@ -85,6 +85,7 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Reuse Vulkan state within each command buffer, previous profile | 2050–5258 | 36.8 | 25 | 33.3 ms | 83.0 ms | 547 MiB | 33.4 °C |
 | Vector uniform copies, prior profile, warm device | 1780–4861 | 35.4 | 23 | 33.3 ms | 99.6 ms | 557 MiB | 33.3 °C |
 | Fresh profile and 34 FPS limit | 2016–4916 | 33.3 | 28 | 33.4 ms | 83.0 ms | 543 MiB | 33.3–34.1 °C |
+| 360×360 output trial, uncapped, empty Vulkan cache | 2231–5460 | 37.1 | 25 | 33.3 ms | 116.1 ms | 528 MiB | 33.3–33.4 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -99,6 +100,24 @@ The unpaced vector copy test matched all 3,082 presentations. It missed 30 FPS i
 The optional `OUTRUN_ROTATE_LIMIT` in the game's `env.txt` accepts a whole number from 30 through 59. It sleeps after presenting each real game frame, giving the device idle time when the road is easy to draw. It does not change the simulation step or insert frames. Leave it unset to keep the original 60 Hz target. `OUTRUN_ROTATE_TIMING=1` is separate and only needed to collect display timestamps.
 
 The 34 FPS test matched all 2,901 presentations. Only 15 of 861 windows fell below 30 FPS, clustered near the harbor (30.9–32.6 s) and stage change (82.3–83.0 s). Big-core ceilings ranged from 1,228 to 1,872 MHz. The limit also ran during menus and the starting grid in this test. Stage 2 took 90.59 seconds from the stage marker and showed 1:21.40 in the game. This is about 1.2 seconds longer in wall time than the uncapped comparison. The starting grid may skew this comparison, so the limit remains opt-in pending checks against driving time.
+
+Using 360×360 for the final Android surface hurt small type and still missed 30 FPS in 46 of 861 windows. All 3,230 timestamps matched. Keep the final surface at 720×720.
+
+### Driver pipeline cache
+
+Run `bash tools/rotate/sdk.sh renderer` before rebuilding from an older checkout. The driver now shares a Vulkan pipeline cache across workers and saves it in the game's private directory as `rotate-vulkan.bin`. Leave this file on the device. It is generated from local shaders, validated against the device and driver cache UUID and limited to 32 MiB. A rejected cache falls back to a clean build.
+
+The first run saved 2,936,665 bytes and warmed 589 pipelines in 14.3 seconds. On the next launch, even after an APK update, the driver accepted the entire cache and warmed the same set in 0.2 seconds. Earlier builds took 25–30 seconds of background work. This saves CPU time during the intro. The title still appeared about 22 seconds from launch on both cache tests.
+
+Test the disk and driver fallback paths on the host with the vendored headers.
+
+```bash
+p=out/dependencies/plume/contrib
+clang++ -O2 -std=c++20 -Isrc -I"$p/volk" -I"$p/Vulkan-Headers/include" tests/rotate/pipeline_cache.cpp -o "$OUTRUN_ROOT/cache-test"
+"$OUTRUN_ROOT/cache-test"
+```
+
+### Guest math checks
 
 The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output and only verifies the two math hooks. Disable it for timing.
 

@@ -491,6 +491,7 @@ elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE) AND OUTRUN_NATIV
         # libmain. Resolve intra-DSO calls directly on the two A75 cores.
         target_link_options(outrun PRIVATE -Wl,-Bsymbolic-functions)
         target_compile_definitions(outrun_plume PUBLIC OUTRUN_RG_ROTATE=1)
+        target_include_directories(outrun_plume PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
         # Keep instrumentation local to the game and drawing code. Rebuilding
         # every dependency would change the workload we are trying to measure.
         set(OUTRUN_ROTATE_PGO "" CACHE STRING "Empty for normal, TRAIN to collect, absolute .profdata for PGO")
