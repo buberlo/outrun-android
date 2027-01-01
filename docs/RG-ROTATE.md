@@ -216,6 +216,26 @@ The table below uses `races.py` over the entire attempt from the start line thro
 
 The GPU command thread spent 12.08% of one core in the first run and 1.97% in the second, measured using changes in the thread's user and kernel CPU ticks over 51.18 s and 51.17 s beginning about 21 s into driving. The CPU saving is measurable even though the two attempts had the same frame rate. The SoC sensor peaked at 79.6 and 81.2 °C respectively, with a CPU 6 ceiling of 1,872 MHz throughout the samples.
 
+### Sustained test on stock Android
+
+The build with precise SDK waits passed the 30 FPS minimum in one 24:27 session. The seven race intervals totaled 21:30 by the game's start and end markers. They include the post-timeout sequence until the main menu. The tests used the F50, automatic transmission and normal traffic. The scripted controller held the accelerator. Short pulses to the right in Palm Beach selected National Park. Without steering the car went left to Bay Area. All attempts timed out on stage 2. No countdown hold, guest speed change, frame interpolation or system tuning was used.
+
+The 34 FPS driving target, 720×720 output, 360×360 scene and 1× MSAA stayed fixed. The APK used a local compiler profile. The observed mean was 33.93 FPS. SurfaceFlinger confirmed 43,906 distinct displayed frames, with zero skipped presentation IDs or repeated guest refreshes in the scored intervals. All 12,874 grid windows met 30 FPS. Checking every possible one-second window gave a minimum of 30 at 151.75 s in the final attempt, which started 21:22 after the first. Its grid minimum was 31.
+
+| Attempt | Second stage | Presentation IDs | Frames | Mean FPS | Lowest 1 s FPS | p95 gap | Longest gap | Gaps ≤34 ms |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | National Park | 2458–8702 | 6,245 | 33.91 | 31 | 33.2 ms | 99.5 ms | 98.37% |
+| 2 | Bay Area | 10368–16659 | 6,292 | 33.93 | 31 | 33.2 ms | 83.0 ms | 97.79% |
+| 3 | National Park | 18384–24631 | 6,248 | 33.93 | 31 | 33.2 ms | 83.0 ms | 98.38% |
+| 4 | Bay Area | 26224–32515 | 6,292 | 33.93 | 31 | 33.2 ms | 99.5 ms | 98.17% |
+| 5 | National Park | 34084–40330 | 6,247 | 33.92 | 31 | 33.2 ms | 99.4 ms | 98.45% |
+| 6 | Bay Area | 41927–48218 | 6,292 | 33.93 | 31 | 33.2 ms | 83.0 ms | 97.68% |
+| 7 | Bay Area | 49832–56121 | 6,290 | 33.93 | 30 | 33.2 ms | 99.5 ms | 97.46% |
+
+Across all attempts 98.04% of gaps were within 34 ms. The 95th percentile was 33.2 ms. There were 24 gaps of 82 ms or more and the longest was 99.5 ms. An occasional visible stutter remains possible even at the measured minimum.
+
+Peak sampled PSS was 516 MiB. The SoC sensor ranged from 66.4 to 89.0 °C and the battery sensor from 33.3 to 33.6 °C. Across 247 samples CPU 6 reported a maximum allowed frequency of 1,872 MHz 240 times, 1,742 MHz five times, 1,536 MHz once and 1,228 MHz once. The lowest clock ceiling occurred at 15:35:21 UTC in the last Bay Area run, about one minute before the lowest FPS. These measurements cover the tested routes and settings on one device.
+
 ### Guest math checks
 
 The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output. Disable it for timing.
@@ -234,7 +254,7 @@ The default profile prioritizes the slowest seconds and shorter stalls. Android 
 
 The texture eviction build displayed 2,443 distinct game frames in 87.076 seconds with no repeated refresh IDs. All timestamps matched the game layer in SurfaceFlinger. The initial renderer had 77.85 seconds of overlapping SurfaceFlinger data, with all 2,041 timestamps matching in that overlap. The other comparisons also had full coverage. PSS is the highest periodic sample reported by Android, including proportional swap. The temperature readings come from the battery sensor. Early runs only read the battery sensor. New captures also sample the CPU frequency limit and current hardware temperatures when Android exposes them.
 
-The texture eviction run entered Bay Area at 1:21.40 on the race clock, 89.38 seconds after the initial stage marker including the grid and countdown. The screen showed the stage-clear message and the bridge. A hitch was logged at race time 0:29.60. The 30 FPS minimum failed in the first stage. A complete route, sustained 20-minute qualifying run and 60 FPS racing remain unverified. These tests used automatic throttle, without steering. The device opened SDL audio at 48 kHz. Listening quality, simultaneous physical button presses and the 4:3 fallback still need a handheld play test. An earlier build showed slight edge clipping on the post-race course map.
+The texture eviction run entered Bay Area at 1:21.40 on the race clock, 89.38 seconds after the initial stage marker including the grid and countdown. The screen showed the stage-clear message and the bridge. A hitch was logged at race time 0:29.60. The 30 FPS minimum failed in the first stage. This early test used automatic throttle without steering. The later sustained test above covered both first forks. The device opened SDL audio at 48 kHz. Listening quality, simultaneous physical button presses and the 4:3 fallback still need a handheld play test. An earlier build showed slight edge clipping on the post-race course map.
 
 ### Controls and lifecycle
 
