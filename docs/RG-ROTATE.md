@@ -236,6 +236,14 @@ Across all attempts 98.04% of gaps were within 34 ms. The 95th percentile was 33
 
 Peak sampled PSS was 516 MiB. The SoC sensor ranged from 66.4 to 89.0 °C and the battery sensor from 33.3 to 33.6 °C. Across 247 samples CPU 6 reported a maximum allowed frequency of 1,872 MHz 240 times, 1,742 MHz five times, 1,536 MHz once and 1,228 MHz once. The lowest clock ceiling occurred at 15:35:21 UTC in the last Bay Area run, about one minute before the lowest FPS. These measurements cover the tested routes and settings on one device.
 
+An independent check of the raw SurfaceFlinger timestamps found that the slowest span of 30 successive frame intervals was 979.004 ms, during attempt 7. The test excluded the menus between attempts.
+
+### Time Attack
+
+A separate launch selected Time Attack with the normal F50. With the accelerator held and no steering it reached Bay Area at 1:27.19 and returned to the menu at 2:57.50. Presentations 3347–9389 matched all 6,043 frames in SurfaceFlinger. The mean was 33.93 FPS with a 31 FPS minimum. Of the display intervals, 98.13% were within 34 ms. The 95th percentile was 33.2 ms and the longest gap was 99.5 ms.
+
+Neither mode reached the third stage or a five-stage finish with these inputs. Later stages remain unverified. After testing, the installed APK matched the signed local build. The original configuration matched the backup byte for byte and the temporary environment, input and training files were absent.
+
 ### Guest math checks
 
 The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output. Disable it for timing.
