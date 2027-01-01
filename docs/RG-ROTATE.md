@@ -58,6 +58,8 @@ python3 tools/rotate/score.py private/run-01/race.log "$FIRST_ID" "$LAST_ID" --s
 
 The optional surface comparison deduplicates overlapping Android latency snapshots and compares actual display timestamps. Use `full_coverage` to distinguish a complete match from partial overlap. Each sample in `sys.log` records the latest valid presentation timestamp from the corresponding layer snapshot. Compare changes in `pswpin`, `pswpout`, major faults and allocation stalls across consecutive samples near a slow second. These are cumulative system-wide counters. A spike alone cannot identify the app responsible. The less frequent PSS and swap PSS samples describe the game process. Timing logs and screenshots belong under the ignored `private/` directory.
 
+For the standard left-fork comparison, use `python3 tools/rotate/palm.py private/run-01`. It selects the same 87-second stretch from the stage marker, requires Bay Area and a complete SurfaceFlinger match and reports the gate time. A pause, a shorter run or a different route needs separate analysis. A pass here only covers this section.
+
 For comparisons, `slowest_second` and the counts in the table sample a one-second window every 100 ms. For acceptance, `exact_low` tests every possible drop in the count by moving the start to each displayed frame. A shortfall between grid points counts as a failure. The first minimum is `exact_start_s` seconds into the sample. Confirm the full interval was captured and the surface comparison matched before treating a pass as valid.
 
 ## Hardware test record
