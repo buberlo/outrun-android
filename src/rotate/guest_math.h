@@ -4,6 +4,15 @@
 #include <cstring>
 
 namespace outrun::rotate {
+// Return the number of bytes processed, leaving any trailing words for
+// the caller. Source and destination can both be unaligned.
+inline uint32_t copy_vectors(uint8_t* dst, const uint8_t* src, uint32_t bytes) {
+  const uint32_t end = bytes & ~15u;
+  for (uint32_t i = 0; i < end; i += 16)
+    vst1q_u8(dst + i, vrev32q_u8(vld1q_u8(src + i)));
+  return end;
+}
+
 inline float32x4_t load_row(const uint8_t* src) {
   return vreinterpretq_f32_u8(vrev32q_u8(vld1q_u8(src)));
 }

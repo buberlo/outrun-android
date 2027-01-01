@@ -15,6 +15,14 @@ static void put(Matrix& m, int i, float f) {
 int main() {
 #pragma clang fp contract(off)
   std::mt19937 rnd(0x58410968);
+  for (uint32_t len = 0; len <= 4096; len += 4) {
+    std::array<uint8_t, 4112> src{}, dst{}, expected{};
+    for (uint32_t i = 0; i < len; ++i) src[i + 3] = uint8_t(rnd());
+    const uint32_t done = copy_vectors(dst.data() + 1, src.data() + 3, len);
+    assert(done == len / 16 * 16);
+    for (uint32_t i = 0; i < done; ++i) expected[i + 1] = src[(i ^ 3) + 3];
+    assert(expected == dst);
+  }
   std::uniform_real_distribution<float> number(-1000, 1000);
   for (int n = 0; n != 10000; ++n) {
     Matrix left{}, right{}, result{};

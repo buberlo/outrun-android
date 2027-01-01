@@ -103,6 +103,7 @@
 #include "rotate/vulkan_bindings.h"
 #include "rotate/used_units.h"
 #include "rotate/constant_cache.h"
+#include "rotate/guest_math.h"
 #include <stdexcept>
 #endif
 #include "native_vk_output.h"
@@ -6648,7 +6649,11 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
   uint8_t* cbase = g.const_ptr + g.slot * kSlotConsts;
   auto swap_copy = [](uint8_t* dst, uint32_t src, uint32_t bytes) {
     const uint8_t* s = gptr(src);
-    for (uint32_t i = 0; i < bytes; i += 4) {
+    uint32_t i = 0;
+#ifdef OUTRUN_RG_ROTATE
+    i = outrun::rotate::copy_vectors(dst, s, bytes);
+#endif
+    for (; i < bytes; i += 4) {
       uint32_t w;
       std::memcpy(&w, s + i, 4);
       w = __builtin_bswap32(w);
@@ -6663,7 +6668,13 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
       // Looked up by the guest bytes as they are (big-endian), and byte-swapped straight into
       // the upload buffer only when not uploaded yet in this submission (swapping every draw's
       // block into a scratch copy first cost ~0.2 ms a race frame, overnight audit).
+#ifdef OUTRUN_RG_ROTATE
+      // The unseeded variant includes the length. Keep shared and fog
+      // blocks in their own namespaces, and avoid per-block seed setup.
+      const uint64_t key = XXH3_64bits(gptr(src), bytes);
+#else
       const uint64_t key = XXH3_64bits_withSeed(gptr(src), bytes, bytes);
+#endif
       const auto it = g.const_dedup.find(key);
       if (it != g.const_dedup.end()) return it->second;
       const uint64_t off = const_alloc(bytes);
@@ -6713,19 +6724,17 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
   alignas(16) uint32_t sh[128] = {};
 #ifdef OUTRUN_RG_ROTATE
   outrun::rotate::Material material;
-#endif
+  // All descriptors must be valid, even if a shader samples just one.
+  material.flat.fill(g.textures->views[0]);
+  material.volume.fill(static_cast<VulkanTexture*>(g.white_volume.get())->imageView);
+  material.cube.fill(g.textures->views[g.white_cube_slot]);
+  material.sampler.fill(g.samplers->handles[0]);
+  for (uint32_t i = 0; i < 64; ++i) sh[i] = i % 16;
+  for (unsigned mask = sampled_units; mask; mask &= mask - 1) {
+    const unsigned s = __builtin_ctz(mask);
+    if (!g_textures[s]) continue;
+#else
   for (uint32_t s = 0; s < 16; ++s) {
-#ifdef OUTRUN_RG_ROTATE
-    // The driver still requires valid descriptors for the whole array.
-    // Keep unused entries identical across materials to maximize set reuse.
-    if (!(sampled_units & (1u << s)) || !g_textures[s]) {
-      material.flat[s] = g.textures->views[0];
-      material.volume[s] = static_cast<VulkanTexture*>(g.white_volume.get())->imageView;
-      material.cube[s] = g.textures->views[g.white_cube_slot];
-      material.sampler[s] = g.samplers->handles[0];
-      sh[s] = sh[16 + s] = sh[32 + s] = sh[48 + s] = s;
-      continue;
-    }
 #endif
     sh[s] = prepared_slots && prepared_slots[s] ? prepared_slots[s] : texture_slot(g_textures[s]);
     // TextureCube descriptor index (XenosRecomp's shared constants: 2D at s, 3D
@@ -6743,7 +6752,6 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
     sh[48 + s] = sampler_slot(dev, s, g_textures[s]);  // sampler descriptor index
 #ifdef OUTRUN_RG_ROTATE
     material.flat[s] = g.textures->views[sh[s] == cube_slot ? 0 : sh[s]];
-    material.volume[s] = static_cast<VulkanTexture*>(g.white_volume.get())->imageView;
     material.cube[s] = g.textures->views[cube_slot];
     material.sampler[s] = g.samplers->handles[sh[48 + s]];
     sh[s] = sh[16 + s] = sh[32 + s] = sh[48 + s] = s;
@@ -6816,7 +6824,11 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
   // blocks were ~0.5 MB of that copy a race frame (overnight audit).
   uint64_t shared = UINT64_MAX;
   {
+#ifdef OUTRUN_RG_ROTATE
+    const uint64_t key = XXH3_64bits(sh, sizeof(sh)) ^ 0x53484152454Dull;
+#else
     const uint64_t key = XXH3_64bits_withSeed(sh, sizeof(sh), 0x53484152454Dull);  // ("SHAREM": its own keys)
+#endif
     const auto it = g.const_dedup.find(key);
     if (it != g.const_dedup.end()) shared = it->second;
     else if ((shared = const_alloc(sizeof(sh))) != UINT64_MAX) {
@@ -7632,8 +7644,10 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // and rewritten textures must still go through the commit path next draw.
   uint32_t slots[16]{};
   const uint16_t sampled_units = vsh.sampled_units | (ps ? pixel_info->sampled_units : 0);
-  for (uint32_t s = 0; s < 16; ++s)
-    if ((sampled_units & (1u << s)) && g_textures[s]) slots[s] = texture_slot(g_textures[s], true);
+  for (unsigned mask = sampled_units; mask; mask &= mask - 1) {
+    const unsigned s = __builtin_ctz(mask);
+    if (g_textures[s]) slots[s] = texture_slot(g_textures[s], true);
+  }
   const uint32_t* prepared_slots = slots;
 #else
   constexpr uint16_t sampled_units = 0xffff;
@@ -13386,7 +13400,10 @@ extern "C" REX_FUNC(sub_82286760) {
       const uint32_t addr = gpu_view(g32(ibo + 24) & (wide ? ~3u : ~1u));  // 0xE0000000+ buffers: data is 4 KB on
       native_draw(dev, prim, count, nullptr, base_vertex, 0, 0, 0, !wide, addr + start * (wide ? 4 : 2), wide);
 #ifdef OUTRUN_RG_ROTATE
-      static const bool skip_packets = std::getenv("OUTRUN_ROTATE_NATIVE_DRAW") != nullptr;
+      static const bool skip_packets = [] {
+        const char* text = std::getenv("OUTRUN_ROTATE_NATIVE_DRAW");
+        return !text || std::strcmp(text, "0") != 0;
+      }();
       if (skip_packets && (ctx.lr == 0x820E1630 || ctx.lr == 0x820F0C88) &&
           (*gptr(dev + 10941) & 2)) {
         // Native draw has consumed the current state. Clear all five D3D dirty
@@ -13881,6 +13898,21 @@ extern "C" REX_FUNC(sub_82293A10) {
   outrun::native_shaders::FlushTranslationSummary();
   __imp__sub_82293A10(ctx, base);
   if (NATIVE_ON()) present_frame();
+#ifdef OUTRUN_RG_ROTATE
+  // Give Android idle time between submissions. The simulation still
+  // takes all its steps from the guest clock. Never bank missed deadlines.
+  static const int limit = [] {
+    const char* text = std::getenv("OUTRUN_ROTATE_LIMIT");
+    const int fps = text ? std::atoi(text) : 0;
+    return fps >= 30 && fps < 60 ? fps : 0;
+  }();
+  if (limit && NATIVE_ON() && g.out.presenter && !g_interp.on) {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point due;
+    if (due > Clock::now()) std::this_thread::sleep_until(due);
+    due = Clock::now() + std::chrono::nanoseconds(1000000000 / limit);
+  }
+#endif
   renderdoc_tick();
   QueryPerformanceCounter(&t1);
   const auto ms = [&](int64_t ticks) { return double(ticks) * 1000.0 / double(freq.QuadPart); };

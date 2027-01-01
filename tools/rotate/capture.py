@@ -32,6 +32,11 @@ def capture(serial, seconds, output):
             (output / f'layer{index}.tsv').write_text(data)
             if index % 6 == 0:
                 system.write(shell("dumpsys battery | grep 'temperature:'; "
+                                   "for c in 0 6; do d=/sys/devices/system/cpu/cpu$c/cpufreq; "
+                                   "echo cpu$c max_khz=$(cat $d/scaling_max_freq 2>/dev/null) "
+                                   "current_khz=$(cat $d/scaling_cur_freq 2>/dev/null); done; "
+                                   "dumpsys thermalservice | sed -n '/Current temperatures from HAL/,$p' | "
+                                   "grep -E 'Temperature.*(soc-|cputop-|gpu-|board-)thmzone' | head -4; "
                                    "dumpsys meminfo outrun.recomp:game | grep 'TOTAL PSS'; date"))
                 system.flush()
             index += 1
