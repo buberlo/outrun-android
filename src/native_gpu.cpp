@@ -105,6 +105,7 @@
 #include "rotate/constant_cache.h"
 #include "rotate/guest_math.h"
 #include "rotate/vertex_layout.h"
+#include "rotate/pacer.h"
 #include <stdexcept>
 #endif
 #include "native_vk_output.h"
@@ -392,6 +393,9 @@ REXCVAR_DEFINE_INT32(gpu_native_trust_static, 0, "GPU",
                      "that long can be shown up to this many frames late")
     .range(0, 64);
 #ifdef OUTRUN_RG_ROTATE
+REXCVAR_DEFINE_INT32(rotate_driving_limit, 34, "OutRun/Graphics",
+                     "Maximum FPS while driving, 30 to 59. 0 uses the original 60 Hz target.")
+    .range(0, 60);
 REXCVAR_DEFINE_INT32(rotate_texture_interval, 4, "OutRun/Graphics",
                      "Recheck large stable DXT scene textures every 1-4 frames when driving. A first rewrite "
                      "can appear up to three frames late. Set to 1 to check every frame.").range(1, 4);
@@ -13992,10 +13996,10 @@ extern "C" REX_FUNC(sub_82293A10) {
   if (NATIVE_ON()) present_frame();
 #ifdef OUTRUN_RG_ROTATE
   // Give Android idle time between submissions. The simulation still
-  // takes all its steps from the guest clock. Never bank missed deadlines.
+  // takes all its steps from the guest clock.
   static const int limit = [] {
     const char* text = std::getenv("OUTRUN_ROTATE_LIMIT");
-    const int fps = text ? std::atoi(text) : 0;
+    const int fps = text ? std::atoi(text) : REXCVAR_GET(rotate_driving_limit);
     return fps >= 30 && fps < 60 ? fps : 0;
   }();
   const bool driving = outrun::player_log::Driving();
@@ -14007,9 +14011,13 @@ extern "C" REX_FUNC(sub_82293A10) {
   }
   if (limit && driving && NATIVE_ON() && g.out.presenter && !g_interp.on) {
     using Clock = std::chrono::steady_clock;
+    static const bool recover = [] {
+      const char* text = std::getenv("OUTRUN_ROTATE_RECOVERY");
+      return text && std::strcmp(text, "1") == 0;
+    }();
     static Clock::time_point due;
     if (due > Clock::now()) std::this_thread::sleep_until(due);
-    due = Clock::now() + std::chrono::nanoseconds(1000000000 / limit);
+    due = outrun::rotate::NextWake(due, Clock::now(), limit, recover);
   }
 #endif
   renderdoc_tick();

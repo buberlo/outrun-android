@@ -107,15 +107,17 @@ The Vulkan state experiment keeps pipeline, viewport, scissor, stencil and blend
 
 The unpaced vector copy test matched all 3,082 presentations. It missed 30 FPS in 91 of 861 windows. This trial reused the earlier compiler profile. The fastest cores reported a 1,228,800 kHz maximum in every one-second sample during the drive. The live SoC reading was around 84 °C while the battery reported 33.3 °C. With the game closed, the maximum returned to 2,002,000 kHz. Neither the clock limits nor the Android thermal controls were modified.
 
-The optional `OUTRUN_ROTATE_LIMIT` in the game's `env.txt` accepts a whole number from 30 through 59. It sleeps after presenting each real game frame, giving the device idle time when the road is easy to draw. It does not change the simulation step or insert frames. Leave it unset to keep the original 60 Hz target. `OUTRUN_ROTATE_TIMING=1` is separate and only needed to collect display timestamps.
+The Rotate build now targets 34 FPS while driving to leave the processor some idle time. This choice produced the fewest slow windows in the paired test with SDK presentation only. The race clock and physics keep running normally. The menus and grid retain the game's own timing. Set `rotate_driving_limit = 0` in the app's `outrun.toml` for the original 60 Hz target, or choose 30 through 59 to set a different limit. Restart the game to apply changes. This option is separate from the desktop frame interpolation setting.
 
-The 34 FPS test matched all 2,901 presentations. Only 15 of 861 windows fell below 30 FPS, clustered near the harbor (30.9–32.6 s) and stage change (82.3–83.0 s). Big-core ceilings ranged from 1,228 to 1,872 MHz. The limit also ran during menus and the starting grid in this test. Stage 2 took 90.59 seconds from the stage marker and showed 1:21.40 in the game. This is about 1.2 seconds longer in wall time than the uncapped comparison. The starting grid may skew this comparison, so the limit remains opt-in pending checks against driving time.
+For temporary comparisons, `OUTRUN_ROTATE_LIMIT` in the game's `env.txt` takes precedence. Use `OUTRUN_ROTATE_TIMING=1` to collect display timestamps. The experimental `OUTRUN_ROTATE_RECOVERY=1` shortens the following wait after a small overrun, while leaving at least one display refresh between wake targets. It resets the schedule after a missed interval. It is off by default.
+
+The 34 FPS test matched all 2,901 presentations. Only 15 of 861 windows fell below 30 FPS, clustered near the harbor (30.9–32.6 s) and stage change (82.3–83.0 s). Big-core ceilings ranged from 1,228 to 1,872 MHz. The limit also ran during menus and the starting grid in this test. Stage 2 took 90.59 seconds from the stage marker and showed 1:21.40 in the game. This is about 1.2 seconds longer in wall time than the uncapped comparison. This version of the limiter was retired after the grid timing test.
 
 The limit now applies only while the race clock is running. With timing enabled, the log marks these intervals with `ROTATE_DRIVING`. The two trials at 33 and 34 FPS reached stage 2 in 89.36 and 89.39 seconds from the stage marker, with 1:21.39 and 1:21.36 on the game clock. SurfaceFlinger confirmed all 2,823 and 2,822 presentations. The tests missed 30 FPS in 34 and 87 of 861 windows respectively. In the vertex trial the fast cores spent the driving interval at the 1,228 MHz ceiling. These runs do not establish an improvement from the vertex code.
 
 Using 360×360 for the final Android surface hurt small type and still missed 30 FPS in 46 of 861 windows. All 3,230 timestamps matched. Keep the final surface at 720×720.
 
-Rechecking the recorded frames at every possible start gave exact lows of 25 (fresh ARM profile), 24 (Vulkan state), 23 (vector uniforms), 28 (first 34 FPS test), 25 (360×360 output), 26 (33 FPS while driving), 24 (vertex trial) and 25 (persistent descriptors). No recorded interval qualifies for a 30 FPS minimum.
+Rechecking the recorded frames at every possible start gave exact lows of 25 (fresh ARM profile), 24 (Vulkan state), 23 (vector uniforms), 28 (first 34 FPS test), 25 (360×360 output), 26 (33 FPS while driving), 24 (vertex trial) and 25 (persistent descriptors). None of these Palm Beach runs qualifies for a 30 FPS minimum.
 
 ### Vertex and descriptor checks
 
@@ -174,7 +176,7 @@ The next version also checks three-component point and normal transforms. The Ro
 On an ARM64 development machine, check aliasing, arithmetic and cache collisions with the following commands.
 
 ```bash
-for test in guest_math constant_cache vertex_layout; do
+for test in guest_math constant_cache vertex_layout pacer; do
   clang++ -O3 -std=c++23 -Isrc "tests/rotate/$test.cpp" -o "private/$test" && "private/$test" || exit 1
 done
 ```
