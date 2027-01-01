@@ -9,6 +9,7 @@ B=out/build/android-arm64-release
 # android_compat.h: the pieces of C++20 the NDK's library lacks (patches/sdk-android.patch).
 extra=()
 if [[ -n "$OUTRUN_NCNN_SOURCE" ]]; then extra+=("-DOUTRUN_NCNN_SOURCE=$OUTRUN_NCNN_SOURCE"); fi
+if [[ "$OUTRUN_RG_ROTATE" == ON ]]; then extra+=("-DOUTRUN_ROTATE_PGO=${OUTRUN_ROTATE_PGO:-}"); fi
 cmake -S . -B $B "${extra[@]}" "${NDK_CMAKE[@]}" "-DCMAKE_C_FLAGS=$ARM64_FLAGS $GAME_FLAGS" \
   "-DCMAKE_CXX_FLAGS=$ARM64_FLAGS $GAME_FLAGS -include $ROOT/sdk-android/include/rex/android_compat.h -D_LIBCPP_ENABLE_EXPERIMENTAL" \
   -DCMAKE_FIND_ROOT_PATH="$ROOT/sdk-android" -DOUTRUN_SDK_PREFIX="$ROOT/sdk-android" \

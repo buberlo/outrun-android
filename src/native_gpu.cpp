@@ -573,6 +573,29 @@ std::atomic<uint64_t> g_game_steps{0};
 // time): once a minute at 60 fps, so the player log stays short.
 constexpr uint64_t kStatsFrames = 3600;
 namespace outrun::player_log { void OnSwap(); std::string Where(); rex::ui::Window* AppWindow(); double RaceSeconds(); bool Driving(); }
+#ifdef OUTRUN_ROTATE_TRAIN
+extern "C" void __llvm_profile_reset_counters();
+extern "C" void __llvm_profile_set_filename(const char*);
+extern "C" int __llvm_profile_dump();
+
+// Android can kill the process without running atexit. Capture just the
+// driving workload once, while the app is still in its private game folder.
+static void rotate_profile_race() {
+  static bool started = false, finished = false;
+  if (finished || !outrun::player_log::Driving()) return;
+  if (!started) {
+    __llvm_profile_set_filename("rotate-race.profraw");
+    __llvm_profile_reset_counters();
+    started = true;
+    REXKRNL_INFO("Rotate race profile started");
+  }
+  if (outrun::player_log::RaceSeconds() >= 88.0) {
+    finished = true;
+    const int result = __llvm_profile_dump();
+    REXKRNL_INFO("Rotate race profile dump returned {}", result);
+  }
+}
+#endif
 // Test freeze (test_freeze below; test_capture.cpp)
 REXCVAR_DEFINE_STRING(outrun_test_freeze_ai, "0,2,4,0", "OutRun/Diagnostics",
                       "Test freeze: the outrun_ai_textures values shot in turn while the game is held (4p: AI 4x with the "
@@ -13783,6 +13806,9 @@ extern "C" REX_FUNC(sub_82293A10) {
   ++g_xenos_test_frame;
   test_timer();
   outrun::player_log::OnSwap();
+#ifdef OUTRUN_ROTATE_TRAIN
+  rotate_profile_race();
+#endif
   outrun::native_shaders::FlushTranslationSummary();
   __imp__sub_82293A10(ctx, base);
   if (NATIVE_ON()) present_frame();

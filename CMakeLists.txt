@@ -487,6 +487,23 @@ elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE) AND OUTRUN_NATIV
     if(ANDROID AND OUTRUN_RG_ROTATE)
         target_compile_definitions(outrun PRIVATE OUTRUN_RG_ROTATE=1)
         target_compile_definitions(outrun_plume PUBLIC OUTRUN_RG_ROTATE=1)
+        # Keep instrumentation local to the game and drawing code. Rebuilding
+        # every dependency would change the workload we are trying to measure.
+        set(OUTRUN_ROTATE_PGO "" CACHE STRING "Empty for normal, TRAIN to collect, absolute .profdata for PGO")
+        if(OUTRUN_ROTATE_PGO STREQUAL "TRAIN")
+            target_compile_definitions(outrun_native PRIVATE OUTRUN_ROTATE_TRAIN=1)
+            foreach(_or_target IN ITEMS outrun outrun_native)
+                target_compile_options(${_or_target} PRIVATE -fprofile-generate)
+            endforeach()
+            target_link_options(outrun PRIVATE -fprofile-generate)
+        elseif(OUTRUN_ROTATE_PGO)
+            if(NOT IS_ABSOLUTE "${OUTRUN_ROTATE_PGO}" OR NOT EXISTS "${OUTRUN_ROTATE_PGO}")
+                message(FATAL_ERROR "Specify TRAIN or the absolute path to the merged race profile")
+            endif()
+            foreach(_or_target IN ITEMS outrun outrun_native)
+                target_compile_options(${_or_target} PRIVATE "-fprofile-use=${OUTRUN_ROTATE_PGO}")
+            endforeach()
+        endif()
     endif()
     # The SDK links volk (libvolk.a) into the game: Plume's Vulkan backend uses that copy.
     target_compile_definitions(outrun_plume PRIVATE PLUME_EXTERNAL_VOLK)

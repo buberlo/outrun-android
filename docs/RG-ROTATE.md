@@ -85,3 +85,20 @@ The final run entered Bay Area at 1:21.40 on the race clock, 89.38 seconds after
 ### Controls and lifecycle
 
 A separate run used normal input with the timing and test files removed. Android gamepad events opened the main menu with Start and reached Palm Beach with A. Holding R2 moved the car off the grid to 63 km/h. The check also sent Left and L2, though the steering curve and braking distance were not measured. Start opened Pause and A returned to the race. Pressing Home and bringing the activity back restored the same race with a visible picture. The log recorded a 3.4 s gap while the activity was away. This gap is outside the performance samples. The test ended with the app stopped and normal input restored.
+
+### Local profile-guided optimization
+
+Use this optional flow when the game and renderer are both working. A training APK is slower and is only for collecting compiler counters. Launch a normal race, start driving and continue past 88 seconds of driving time. This build resets its counters at the start of driving and writes one private profile once the race clock reaches 88 seconds. Keep the game open until the profile has been copied. Use a single checkout, NDK and compiler flags for both passes.
+
+```bash
+OUTRUN_ROTATE_PGO=TRAIN bash tools/rotate/build.sh apk
+bash tools/rotate/install.sh "$SERIAL"
+adb -s "$SERIAL" shell am start -W -n outrun.recomp/outrun.recomp.Game
+
+# After driving, merge the profile with the NDK's matching llvm-profdata.
+profile=$(bash tools/rotate/merge-profile.sh "$SERIAL") || exit 1
+OUTRUN_ROTATE_PGO="$profile" bash tools/rotate/build.sh apk
+bash tools/rotate/install.sh "$SERIAL"
+```
+
+The merge script checks the most recent log for a successful dump and returns a unique absolute path under `private/profiles`. Keep both profile formats local. A plain `bash tools/rotate/build.sh apk` resets the CMake profile setting. Never time a training APK. Compare the rebuilt release on the same road using actual presentation timestamps.
