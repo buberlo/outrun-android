@@ -102,6 +102,7 @@
 #ifdef OUTRUN_RG_ROTATE
 #include "rotate/vulkan_bindings.h"
 #include "rotate/used_units.h"
+#include "rotate/constant_cache.h"
 #include <stdexcept>
 #endif
 #include "native_vk_output.h"
@@ -1062,7 +1063,11 @@ struct Native {
   std::unique_ptr<RenderBuffer> const_gpu[kFrames];
   std::unique_ptr<RenderCommandList> const_lists[kFrames];
   uint64_t const_used = 0;
+#ifdef OUTRUN_RG_ROTATE
+  outrun::rotate::ConstantCache const_dedup;
+#else
   std::unordered_map<uint64_t, uint64_t> const_dedup;  // block hash -> offset, this submission
+#endif
   std::unique_ptr<RenderQueryPool> timestamps;  // GPU time per frame: [0] frame start, [1] end
   // One-frame profile (gpu_native_profile_frame): a timestamp after every
   // operation; the time since the previous one is that operation's.
@@ -7400,8 +7405,17 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   const double t_parsed = prof_ms();
   g.sect[0] += t_parsed - t_start;
   const uint32_t decl = from_shader ? 0 : g32(dev + kDevVertexDecl);
-  static thread_local std::vector<Element> els_buf;  // (reused from draw to draw, as the buffers below)
-  std::vector<Element>& els = els_buf;
+  // Share one TLS lookup and initializer across the per-draw scratch vectors.
+  struct DrawScratch {
+    std::vector<Element> els_buf;
+    std::vector<uint32_t> idx_buf, rect_src_buf, hidden_tris_buf, list_buf;
+    std::vector<uint16_t> keys_buf;
+    std::vector<Source> sources_buf;
+    std::vector<HostFmt> hfmts_buf;
+    std::vector<uint32_t> hoffsets_buf;
+  };
+  static thread_local DrawScratch scratch;
+  std::vector<Element>& els = scratch.els_buf;
   if (from_shader) els.assign(vsh.inputs.begin(), vsh.inputs.end());
   else els = read_decl(decl);
   if (els.empty()) {
@@ -7453,18 +7467,17 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   const bool ihit = !tracing() && hide.empty() && ientry && ientry->buffer && ientry->content == icontent;
   // Per-draw scratch buffers are thread_local and only cleared, so their memory is reused
   // from draw to draw (they were ~10 heap allocations a draw, ~1000 draws a frame).
-  static thread_local std::vector<uint32_t> idx_buf, rect_src_buf, hidden_tris_buf, list_buf;
-  std::vector<uint32_t>& idx = idx_buf;
+  std::vector<uint32_t>& idx = scratch.idx_buf;
   idx.clear();
   // Rect lists (primitive 8): three corners per rectangle, the GPU makes the
   // fourth (v1 + v2 - v0). Each rect becomes two triangles whose fourth corner
   // is an extra vertex after the decoded ones (index kRectCorner + n until the
   // indices are rebased). Perfect Dark draws its Perfect Menu blur this way.
   constexpr uint32_t kRectCorner = 0xF0000000u;
-  std::vector<uint32_t>& rect_src = rect_src_buf;  // per rect: its three corners' indices
+  std::vector<uint32_t>& rect_src = scratch.rect_src_buf;  // per rect: its three corners' indices
   rect_src.clear();
   uint32_t rects = 0;
-  std::vector<uint32_t>& hidden_tris = hidden_tris_buf;  // gpu_native_hide's triangles, traced below
+  std::vector<uint32_t>& hidden_tris = scratch.hidden_tris_buf;  // gpu_native_hide's triangles, traced below
   hidden_tris.clear();
   int64_t lo = 0;
   uint32_t vcount = 0, icount = 0;
@@ -7481,7 +7494,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // is the primitive-restart cut (D3DRS_PRIMITIVERESETINDEX): strips and fans
   // restart there, list triangles touching it are dropped.
   const uint32_t restart = ((indices || idx_addr) && restart_16) ? 0xFFFFu : 0xFFFFFFFFu;
-  std::vector<uint32_t>& list = list_buf;
+  std::vector<uint32_t>& list = scratch.list_buf;
   list.clear();
   switch (prim) {
     case 4:
@@ -7556,10 +7569,8 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // endian); fetch constants hold physical addresses, which the CPU sees at
   // 0xA0000000+. The declaration path uses SetStreamSource; UP draws read
   // up_data. Everything is decoded into one interleaved host stream.
-  static thread_local std::vector<uint16_t> keys_buf;
-  static thread_local std::vector<Source> sources_buf;
-  std::vector<uint16_t>& keys = keys_buf;
-  std::vector<Source>& sources = sources_buf;
+  std::vector<uint16_t>& keys = scratch.keys_buf;
+  std::vector<Source>& sources = scratch.sources_buf;
   keys.clear();
   sources.clear();
   for (const Element& el : els) {
@@ -7601,10 +7612,8 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     }
     sources.push_back(src);
   }
-  static thread_local std::vector<HostFmt> hfmts_buf;
-  static thread_local std::vector<uint32_t> hoffsets_buf;
-  std::vector<HostFmt>& hfmts = hfmts_buf;
-  std::vector<uint32_t>& hoffsets = hoffsets_buf;
+  std::vector<HostFmt>& hfmts = scratch.hfmts_buf;
+  std::vector<uint32_t>& hoffsets = scratch.hoffsets_buf;
   hfmts.clear();
   hoffsets.clear();
   uint32_t host_stride = 0;

@@ -117,6 +117,6 @@ nothing, so leave it alone otherwise.
 | Device | Graphics | System | Render Scale | Race, on screen | By |
 |---|---|---|---|---|---|
 | Galaxy A70 | Adreno 612, Turnip | Android 15 | 50%, AA 2x | 46 FPS full screen, 51 FPS in 16:9, 56 FPS upright | this project |
-| RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1×, 720×720 output | Race-trained compiler profile, 33.1 displayed FPS over 87.08 s from Palm Beach into Bay Area, slowest second 22 FPS. All 2,886 timestamps matched SurfaceFlinger. Reflection reuse, optional native draw and local calls gave 33.9 FPS with a 22 FPS low. | [Rotate tests](RG-ROTATE.md) |
+| RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1×, 720×720 output | Race-trained compiler profile, 33.1 displayed FPS over 87.08 s from Palm Beach into Bay Area, slowest second 22 FPS. All 2,886 timestamps matched SurfaceFlinger. With reflection reuse, optional native draw, ARM math and constant caching, 35.5 FPS with a 24 FPS low and 3,093 exact timestamp matches. | [Rotate tests](RG-ROTATE.md) |
 
 Tried another one? Add a row.
