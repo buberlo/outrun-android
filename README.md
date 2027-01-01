@@ -1,6 +1,6 @@
 # OutRun Online Arcade on the RG Rotate
 
-See the [RG Rotate build and installation guide](docs/RG-ROTATE.md) for the native Android build, square display, controls and tests. The game reached Palm Beach and Bay Area on stock Mali Vulkan. [Race measurements](docs/TUNING.md#results-by-device) are still below the sustained 30 FPS target.
+See the [RG Rotate build and installation guide](docs/RG-ROTATE.md) for the native Android build, square display, controls and tests. On stock Mali Vulkan, the first [87-second test](docs/RG-ROTATE.md#first-passing-palm-beach-sample) to hold 30 FPS averaged 33.9 FPS from Palm Beach into Bay Area. Sustained performance is still under test.
 
 This branch builds on [ARM-ed2097's Android port](https://github.com/ARM-ed2097/OutRun-Online-Arcade-Android-ARM64/tree/5f64eae015218a752d54ba8e44fe58bc43445085).
 
