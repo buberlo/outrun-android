@@ -1030,8 +1030,11 @@ struct Native {
   // units used by this draw ever become Vulkan descriptors.
   struct Images {
     VkImageView views[kTextureSlots]{};
+    uint64_t ids[kTextureSlots]{};
+    uint64_t nextId = 0;
     void setTexture(uint32_t slot, const RenderTexture* texture, RenderTextureLayout,
                     const RenderTextureView* view = nullptr) {
+      ids[slot] = ++nextId;
       views[slot] = view ? static_cast<const VulkanTextureView*>(view)->vk
                          : static_cast<const VulkanTexture*>(texture)->imageView;
     }
@@ -6281,19 +6284,66 @@ RenderComparisonFunction to_cmp(uint8_t c) {
   }
 }
 
+#ifdef OUTRUN_RG_ROTATE
+// These formats reach the vertex shader as the original words. Skip the
+// round trip through floats when there is no component remapping. Packed
+// fixed-point data expanded to floats still needs the general decoder.
+inline bool vertex_words(const Element& el, const HostFmt& hf) {
+  return el.swizzle == kIdentitySwizzle && hf.kind != HostKind::kRecord &&
+         !(hf.kind == HostKind::kF32 && (el.type & 63) == 25);
+}
+inline bool vertex_pairs(const HostFmt& hf) {
+  return hf.kind == HostKind::kRaw || hf.kind == HostKind::kU16x2 || hf.kind == HostKind::kU16x4;
+}
+
+bool linear_vertices(const Element* els, size_t count, const Source& src, const HostFmt* formats,
+                     const uint32_t* offsets, uint32_t first, uint32_t vertices, uint32_t stride, uint8_t* out) {
+  if (!stride || stride != src.stride || (src.endian & 3) != 2) return false;
+  for (size_t i = 0; i < count; ++i) {
+    if (els[i].offset != offsets[i] || !vertex_words(els[i], formats[i]) ||
+        ((src.endian & 4) && vertex_pairs(formats[i]))) return false;
+  }
+  const uint64_t address = src.addr + uint64_t(first) * stride;
+  const uint64_t bytes = uint64_t(vertices) * stride;
+  if (address > UINT32_MAX || bytes > UINT32_MAX || address + bytes > (UINT64_C(1) << 32)) return false;
+  const auto* in = gptr(uint32_t(address));
+  uint32_t i = outrun::rotate::copy_vectors(out, in, uint32_t(bytes));
+  for (; i < bytes; i += 4) {
+    const uint32_t v = fetch_dword(uint32_t(address) + i, 2);
+    std::memcpy(out + i, &v, 4);
+  }
+  return true;
+}
+#endif
+
 // Decodes vcount vertices into out; returns false if guest memory faulted.
 // Kept free of C++ objects so it can use SEH.
 bool decode_vertices_seh(const Element* els, size_t n_els, const Source* srcs, const uint16_t* keys,
                          size_t n_keys, uint32_t first, uint32_t vcount, uint8_t* out, uint32_t host_stride,
                          const HostFmt* fmts, const uint32_t* offsets) {
   OR_GUARD_BEGIN
+#ifdef OUTRUN_RG_ROTATE
+    if (n_keys == 1 && linear_vertices(els, n_els, srcs[0], fmts, offsets, first, vcount, host_stride, out))
+      return true;
+#endif
     for (uint32_t v = 0; v < vcount; ++v) {
       uint8_t* dst = out + uint64_t(v) * host_stride;
       for (size_t e = 0; e < n_els; ++e) {
         size_t k = 0;
         while (k < n_keys && keys[k] != els[e].stream) ++k;
         const Source& src = srcs[k];
-        decode_element(els[e], src.addr + (first + v) * src.stride + els[e].offset, src.endian, dst + offsets[e], fmts[e]);
+        const uint32_t addr = src.addr + (first + v) * src.stride + els[e].offset;
+#ifdef OUTRUN_RG_ROTATE
+        if (vertex_words(els[e], fmts[e])) {
+          for (uint32_t j = 0; j < fmts[e].size; j += 4) {
+            const uint32_t word = vertex_pairs(fmts[e]) ? fetch_pair(addr + j, src.endian)
+                                                       : fetch_dword(addr + j, src.endian);
+            std::memcpy(dst + offsets[e] + j, &word, 4);
+          }
+          continue;
+        }
+#endif
+        decode_element(els[e], addr, src.endian, dst + offsets[e], fmts[e]);
       }
     }
   OR_GUARD_FAULT
@@ -6752,6 +6802,7 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unus
     sh[48 + s] = sampler_slot(dev, s, g_textures[s]);  // sampler descriptor index
 #ifdef OUTRUN_RG_ROTATE
     material.flat[s] = g.textures->views[sh[s] == cube_slot ? 0 : sh[s]];
+    material.imageId[s] = g.textures->ids[sh[s]];
     material.cube[s] = g.textures->views[cube_slot];
     material.sampler[s] = g.samplers->handles[sh[48 + s]];
     sh[s] = sh[16 + s] = sh[32 + s] = sh[48 + s] = s;

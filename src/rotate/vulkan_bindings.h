@@ -11,6 +11,9 @@ constexpr unsigned kUnits = 16;
 struct Material {
   std::array<VkImageView, kUnits> flat{}, volume{}, cube{};
   std::array<VkSampler, kUnits> sampler{};
+  // A driver may reuse a destroyed image view's handle. Texture assignments
+  // get a new identity even when the numeric handle and slot stay the same.
+  std::array<uint64_t, kUnits> imageId{};
   bool operator==(const Material&) const = default;
 };
 
@@ -25,21 +28,24 @@ struct Bindings {
   VkDevice device{};
   std::vector<VkDescriptorPool> pools;
   unsigned cursor{};
-  // Reuse descriptors across repeated materials, including A/B/A draws.
-  // Cache entries are valid only until the submission fence for this slot.
-  static constexpr unsigned cacheSize = 256;
+  // Each frame slot has its own cache. Never update a set already recorded
+  // in this submission. Busy hash buckets spill to separate storage.
+  static constexpr unsigned cacheSize = 512;
   std::array<VkDescriptorSet, cacheSize> cached{};
   std::array<Material, cacheSize> keys{};
+  std::array<bool, cacheSize> inUse{};
+  std::vector<VkDescriptorSet> spill;
+  unsigned usedSpill{};
   VkDescriptorSet uniformSet{};
   VkBuffer uniformBuffer{};
 
   static unsigned bucket(const Material& m) {
     size_t hash = 0;
     for (unsigned i = 0; i < kUnits; ++i) {
-      hash = hash * 31 + std::hash<VkImageView>{}(m.flat[i]);
+      hash = hash * 31 + m.imageId[i];
       hash = hash * 31 + std::hash<VkSampler>{}(m.sampler[i]);
     }
-    return ((hash >> 4) ^ (hash >> 16)) % cacheSize;
+    return (hash ^ (hash >> 9) ^ (hash >> 20)) % cacheSize;
   }
 
   Bindings() = default;
@@ -53,39 +59,20 @@ struct Bindings {
     device = VK_NULL_HANDLE;
     cached.fill(VK_NULL_HANDLE);
     uniformSet = VK_NULL_HANDLE;
+    inUse.fill(false);
+    spill.clear();
+    usedSpill = 0;
     cursor = 0;
   }
   // The caller must wait for this slot's submission fence first.
   VkResult recycle() {
-    const unsigned used = (cursor + batch - 1) / batch;
-    for (unsigned i = 0; i < used; ++i) {
-      auto r = vkResetDescriptorPool(device, pools[i], 0);
-      if (r != VK_SUCCESS) return r;
-    }
-    cursor = 0;
-    cached.fill(VK_NULL_HANDLE);
-    uniformSet = VK_NULL_HANDLE;
+    inUse.fill(false);
+    usedSpill = 0;
     return VK_SUCCESS;
   }
 
-  VkResult bind(VkDevice d, VkCommandBuffer cmd, VkPipelineLayout layout,
-                VkDescriptorSetLayout textures, VkDescriptorSetLayout constants,
-                const Material& material, const DrawBuffers& buffers) {
-    if (device && device != d) return VK_ERROR_INITIALIZATION_FAILED;
-    device = d;
-    const unsigned index = bucket(material);
-    const bool reuse = cached[index] && keys[index] == material;
-    if (uniformSet && uniformBuffer != buffers.buffer) return VK_ERROR_INITIALIZATION_FAILED;
-    uint32_t offsets[3];
-    for (unsigned i = 0; i < 3; ++i) {
-      if (buffers.offsets[i] > UINT32_MAX) return VK_ERROR_INITIALIZATION_FAILED;
-      offsets[i] = uint32_t(buffers.offsets[i]);
-    }
-    VkDescriptorSet sets[] = {cached[index], uniformSet};
-    if (reuse) {
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 3, offsets);
-      return VK_SUCCESS;
-    }
+  VkResult allocate(VkDevice d, VkDescriptorSetLayout textures, VkDescriptorSetLayout constants,
+                    VkDescriptorSet* sets) {
     const unsigned page = cursor / batch;
     if (page == pools.size()) {
       const VkDescriptorPoolSize sizes[] = {
@@ -107,9 +94,51 @@ struct Bindings {
     alloc.descriptorPool = pools[page];
     alloc.descriptorSetCount = uniformSet ? 1 : 2;
     alloc.pSetLayouts = layouts;
-    auto result = vkAllocateDescriptorSets(d, &alloc, sets);
-    if (result != VK_SUCCESS) return result;
-    ++cursor;
+    const auto result = vkAllocateDescriptorSets(d, &alloc, sets);
+    if (result == VK_SUCCESS) ++cursor;
+    return result;
+  }
+
+  // The slot's pipeline layout, uniform buffer, ranges, fallback views and
+  // sampler objects are fixed until release(). Only dynamic offsets change.
+  VkResult bind(VkDevice d, VkCommandBuffer cmd, VkPipelineLayout layout,
+                VkDescriptorSetLayout textures, VkDescriptorSetLayout constants,
+                const Material& material, const DrawBuffers& buffers) {
+    if ((device && device != d) || (uniformSet && uniformBuffer != buffers.buffer))
+      return VK_ERROR_INITIALIZATION_FAILED;
+    device = d;
+    uint32_t offsets[3];
+    for (unsigned i = 0; i < 3; ++i) {
+      if (buffers.offsets[i] > UINT32_MAX) return VK_ERROR_INITIALIZATION_FAILED;
+      offsets[i] = uint32_t(buffers.offsets[i]);
+    }
+    const unsigned first = bucket(material);
+    unsigned index = cacheSize;
+    for (unsigned i = 0; i < 4; ++i) {
+      const unsigned p = (first + i) % cacheSize;
+      if (!cached[p]) { index = p; break; }
+      if (keys[p] == material) {
+        inUse[p] = true;
+        const VkDescriptorSet sets[] = {cached[p], uniformSet};
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 3, offsets);
+        return VK_SUCCESS;
+      }
+      if (!inUse[p] && index == cacheSize) index = p;
+    }
+    if (index == cacheSize && usedSpill == spill.size()) spill.push_back(VK_NULL_HANDLE);
+    auto& target = index == cacheSize ? spill[usedSpill] : cached[index];
+    VkDescriptorSet sets[] = {target, uniformSet};
+    if (!target) {
+      auto result = allocate(d, textures, constants, sets);
+      if (result != VK_SUCCESS) return result;
+      target = sets[0];
+    }
+    if (index == cacheSize) ++usedSpill;
+    else {
+      inUse[index] = true;
+      keys[index] = material;
+    }
+    const bool firstUniform = !uniformSet;
     VkWriteDescriptorSet writes[7]{};
     VkDescriptorBufferInfo ranges[3];
     if (!uniformSet) {
@@ -133,10 +162,8 @@ struct Bindings {
         writes[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, sets[0], i, 0,
                        kUnits, i == 3 ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
                        images[i], nullptr, nullptr};
-      cached[index] = sets[0];
-      keys[index] = material;
     }
-    vkUpdateDescriptorSets(d, cursor == 1 ? 7 : 4, writes, 0, nullptr);
+    vkUpdateDescriptorSets(d, firstUniform ? 7 : 4, writes, 0, nullptr);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 2, sets, 3, offsets);
     return VK_SUCCESS;
   }

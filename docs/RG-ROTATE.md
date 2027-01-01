@@ -88,6 +88,7 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | 360×360 output trial, uncapped, empty Vulkan cache | 2231–5460 | 37.1 | 25 | 33.3 ms | 116.1 ms | 528 MiB | 33.3–33.4 °C |
 | Limit only during driving, 33 FPS, 720×720 | 2473–5295 | 32.4 | 27 | 49.7 ms | 83.0 ms | 527 MiB | 33.4–33.5 °C |
 | Vertex copy trial, 34 FPS while driving | 2404–5225 | 32.4 | 24 | 49.8 ms | 83.0 ms | 500 MiB | 33.3–33.4 °C |
+| Reuse material descriptors between submissions, 34 FPS while driving | 2429–5307 | 33.1 | 26 | 49.8 ms | 83.0 ms | 528 MiB | 33.3–33.4 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -107,6 +108,12 @@ The limit now applies only while the race clock is running. With timing enabled,
 
 Using 360×360 for the final Android surface hurt small type and still missed 30 FPS in 46 of 861 windows. All 3,230 timestamps matched. Keep the final surface at 720×720.
 
+### Vertex and descriptor checks
+
+An ARM64 host comparison against the ordinary vertex decoder matched 18,432 buffers covering offset inputs, variable counts, padding, byte orders and formats. Tightly packed, directly compatible layouts use a contiguous word swap. Components requiring conversion or remapping still use the ordinary decoder.
+
+The renderer can keep descriptor sets between submissions in the same frame slot. A set already used by a draw stays immutable until the slot fence completes. A fresh texture assignment carries a new ID so the driver can recycle an image view handle safely. The mock test covers repeated binds, handle reuse, collisions exceeding one pool and allocation failure. The game test reached Bay Area at 1:21.41, with 2,879 matched presentations and 52 of 861 windows under 30 FPS. The lowest window began at 29.6 s. Three of the periodic samples had a 1,482 MHz big-core limit and the rest were 1,228 MHz.
+
 ### Driver pipeline cache
 
 Run `bash tools/rotate/sdk.sh renderer` before rebuilding from an older checkout. The driver now shares a Vulkan pipeline cache across workers and saves it in the game's private directory as `rotate-vulkan.bin`. Leave this file on the device. It is generated from local shaders, validated against the device and driver cache UUID and limited to 32 MiB. A rejected cache falls back to a clean build.
@@ -117,8 +124,10 @@ Test the disk and driver fallback paths on the host with the vendored headers.
 
 ```bash
 p=out/dependencies/plume/contrib
-clang++ -O2 -std=c++20 -Isrc -I"$p/volk" -I"$p/Vulkan-Headers/include" tests/rotate/pipeline_cache.cpp -o "$OUTRUN_ROOT/cache-test"
-"$OUTRUN_ROOT/cache-test"
+for test in pipeline_cache vulkan_bindings; do
+  clang++ -O2 -std=c++20 -Isrc -I"$p/volk" -I"$p/Vulkan-Headers/include" "tests/rotate/$test.cpp" -o "$OUTRUN_ROOT/$test" || exit 1
+  "$OUTRUN_ROOT/$test" || exit 1
+done
 ```
 
 ### Guest math checks
