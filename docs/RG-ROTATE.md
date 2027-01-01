@@ -86,6 +86,8 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Vector uniform copies, prior profile, warm device | 1780–4861 | 35.4 | 23 | 33.3 ms | 99.6 ms | 557 MiB | 33.3 °C |
 | Fresh profile and 34 FPS limit | 2016–4916 | 33.3 | 28 | 33.4 ms | 83.0 ms | 543 MiB | 33.3–34.1 °C |
 | 360×360 output trial, uncapped, empty Vulkan cache | 2231–5460 | 37.1 | 25 | 33.3 ms | 116.1 ms | 528 MiB | 33.3–33.4 °C |
+| Limit only during driving, 33 FPS, 720×720 | 2473–5295 | 32.4 | 27 | 49.7 ms | 83.0 ms | 527 MiB | 33.4–33.5 °C |
+| Vertex copy trial, 34 FPS while driving | 2404–5225 | 32.4 | 24 | 49.8 ms | 83.0 ms | 500 MiB | 33.3–33.4 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -100,6 +102,8 @@ The unpaced vector copy test matched all 3,082 presentations. It missed 30 FPS i
 The optional `OUTRUN_ROTATE_LIMIT` in the game's `env.txt` accepts a whole number from 30 through 59. It sleeps after presenting each real game frame, giving the device idle time when the road is easy to draw. It does not change the simulation step or insert frames. Leave it unset to keep the original 60 Hz target. `OUTRUN_ROTATE_TIMING=1` is separate and only needed to collect display timestamps.
 
 The 34 FPS test matched all 2,901 presentations. Only 15 of 861 windows fell below 30 FPS, clustered near the harbor (30.9–32.6 s) and stage change (82.3–83.0 s). Big-core ceilings ranged from 1,228 to 1,872 MHz. The limit also ran during menus and the starting grid in this test. Stage 2 took 90.59 seconds from the stage marker and showed 1:21.40 in the game. This is about 1.2 seconds longer in wall time than the uncapped comparison. The starting grid may skew this comparison, so the limit remains opt-in pending checks against driving time.
+
+The limit now applies only while the race clock is running. With timing enabled, the log marks these intervals with `ROTATE_DRIVING`. The two trials at 33 and 34 FPS reached stage 2 in 89.36 and 89.39 seconds from the stage marker, with 1:21.39 and 1:21.36 on the game clock. SurfaceFlinger confirmed all 2,823 and 2,822 presentations. The tests missed 30 FPS in 34 and 87 of 861 windows respectively. In the vertex trial the fast cores spent the driving interval at the 1,228 MHz ceiling. These runs do not establish an improvement from the vertex code.
 
 Using 360×360 for the final Android surface hurt small type and still missed 30 FPS in 46 of 861 windows. All 3,230 timestamps matched. Keep the final surface at 720×720.
 

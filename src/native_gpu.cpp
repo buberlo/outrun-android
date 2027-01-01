@@ -13913,7 +13913,14 @@ extern "C" REX_FUNC(sub_82293A10) {
     const int fps = text ? std::atoi(text) : 0;
     return fps >= 30 && fps < 60 ? fps : 0;
   }();
-  if (limit && NATIVE_ON() && g.out.presenter && !g_interp.on) {
+  const bool driving = outrun::player_log::Driving();
+  static bool was_driving = false;
+  static const bool timing = std::getenv("OUTRUN_ROTATE_TIMING") != nullptr;
+  if (timing && driving != was_driving) {
+    REXKRNL_INFO("ROTATE_DRIVING {} {:.4f}", driving ? "start" : "end", outrun::player_log::RaceSeconds());
+    was_driving = driving;
+  }
+  if (limit && driving && NATIVE_ON() && g.out.presenter && !g_interp.on) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point due;
     if (due > Clock::now()) std::this_thread::sleep_until(due);
