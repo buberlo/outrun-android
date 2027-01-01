@@ -31,6 +31,8 @@ more for ARM64. It follows version 0.9.4. The Android base targets the Samsung G
 
 ## 2. Check that it can run
 
+For the RG Rotate, use the [Rotate build and device checks](docs/RG-ROTATE.md#tests). Its Mali-G52 path supports stock Vulkan 1.1 through fixed descriptor arrays, uniform buffers and CPU texture decoding. The Vulkan 1.2 and descriptor indexing requirements below describe the base renderer.
+
 Stop and tell the person if one of these fails. Tuning does not fix them.
 
 | Needed | Why | If it is missing |
@@ -55,6 +57,8 @@ On a phone, prefer the app to the Linux build in Termux: on the A70 the menus re
 through the X server, and at 60 in the app.
 
 ## 4. Build
+
+For the RG Rotate, use the [Apple Silicon instructions](docs/RG-ROTATE.md#local-build-on-apple-silicon) and the scripts in `tools/rotate/`. The following build instructions are for the original ARM64 targets.
 
 Build on an x86-64 PC with Ubuntu 24.04 (WSL works), not on the device. In short:
 

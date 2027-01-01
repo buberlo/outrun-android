@@ -1,10 +1,51 @@
 # OutRun Online Arcade on the RG Rotate
 
-See the [RG Rotate build and installation guide](docs/RG-ROTATE.md) for the native Android build, square display, controls and tests. On stock Mali Vulkan, a [24-minute test](docs/RG-ROTATE.md#sustained-test-on-stock-android) averaged 33.93 displayed FPS with a 30 FPS minimum across seven race attempts. This covered Palm Beach, Bay Area and National Park with a locally trained compiler profile.
+[Deutsche Anleitung](docs/RG-ROTATE-DE.md) · [English build guide](docs/RG-ROTATE.md) · [Performance tests](docs/RG-ROTATE.md#sustained-test-on-stock-android)
 
-This branch builds on [ARM-ed2097's Android port](https://github.com/ARM-ed2097/OutRun-Online-Arcade-Android-ARM64/tree/5f64eae015218a752d54ba8e44fe58bc43445085).
+This native Android ARM64 port uses the RG Rotate's built-in controls and stock Mali Vulkan driver. It fills the square display with a 1:1 projection. No root or replacement graphics driver is required.
 
-## OutRun Online Arcade on Android and ARM64
+**Bring your own game.** You need the OutRun Online Arcade XBLA base package, title ID `58410968`, revision `0.0.1.5`. The build translates your executable locally. Game files, generated game code, compiler profiles and installable APKs are excluded from this repository.
+
+| Tested setup | RG Rotate |
+|---|---|
+| Hardware | Unisoc T618, Mali-G52, Android 12 |
+| Display | 720×720 fullscreen, 360×360 scene at 50% render scale |
+| Driving target | 34 FPS, 1× MSAA, locally trained compiler profile |
+| Measured performance | **33.93 FPS average, 30 FPS minimum** in every rolling second across seven attempts |
+
+Android confirmed all 43,906 displayed frames across 21 minutes 30 seconds of race intervals. The longest gap was 99.5 ms. The tests covered Palm Beach, Bay Area and National Park. The scripted driver timed out on stage two, so later stages remain unverified.
+
+### Build for RG Rotate
+
+1. Prepare an Apple Silicon Mac with the [required toolchain](docs/RG-ROTATE.md#local-build-on-apple-silicon). Use a separate, case-sensitive build directory with no spaces in the path.
+2. Clone this repository. Set the build directory to a mounted volume, supply the path to your base package and select the serial number shown by ADB.
+
+```bash
+git clone https://github.com/buberlo/outrun-android.git
+cd outrun-android
+export OUTRUN_ROOT=/Volumes/OutRunBuild
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+bash tools/rotate/build.sh all "/path/to/58410968/000D0000/BASE_GAME_FILE"
+adb devices -l
+export SERIAL="YOUR_ROTATE_SERIAL"
+bash tools/rotate/install.sh "$SERIAL"
+```
+
+3. Open OutRun on the handheld. Use **Start** to begin or pause, **A/B** to confirm or go back, the **D-pad** to steer, **R2** to accelerate and **L2** to brake.
+4. To reproduce the tested setup, [train a local compiler profile](docs/RG-ROTATE.md#local-profile-guided-optimization) and install the optimized build with the same signing key. The first build is unprofiled.
+
+The installer transfers the game data separately and backs up existing saves before updating. Keep your local signing key. Uninstalling the app deletes app-private data.
+
+### Project origins
+
+The Rotate changes build on [ARM-ed2097's Android port](https://github.com/ARM-ed2097/OutRun-Online-Arcade-Android-ARM64/tree/5f64eae015218a752d54ba8e44fe58bc43445085) and [CaiusCodes' PC recompilation](https://github.com/CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp). See [LICENSE](LICENSE) for scope and third-party notices.
+
+---
+
+## Android and ARM64 base port
+
+The following phone screenshots, touch controls and Galaxy A70 benchmarks describe the base port. For the square handheld use the [Rotate guide](docs/RG-ROTATE.md).
 
 > **Agents:** start with [AGENTS.md](AGENTS.md). It explains how to adapt this build to another device.
 
@@ -54,9 +95,10 @@ the same phone: 49 FPS at 50% sideways in 16:9, in one short run.
 
 | | Status |
 |---|---|
+| RG Rotate | [Tested on stock Mali-G52 with the Rotate build](docs/RG-ROTATE.md#sustained-test-on-stock-android) |
 | Galaxy A70 | Tested, playable |
 | Other phones with Adreno 6xx or 7xx, Android 11+ | Expected to work, not tested |
-| Phones with Mali, Xclipse or PowerVR | Unknown |
+| Other devices with Mali, Xclipse or PowerVR | Unknown |
 | Orange Pi 5 (RK3588) | Has what the game needs on paper, not tested |
 | Raspberry Pi 4 and 5 | Not yet: the graphics driver lacks a feature the renderer needs |
 
@@ -64,6 +106,7 @@ the same phone: 49 FPS at 50% sideways in 16:9, in one short run.
 
 | | |
 |---|---|
+| [RG Rotate](docs/RG-ROTATE.md) · [Deutsch](docs/RG-ROTATE-DE.md) | Square display, local APK, controls and tests |
 | [ANDROID.md](docs/ANDROID.md) | Build and install the app |
 | [TUNING.md](docs/TUNING.md) | Settings and measurements, with the A70 as the example |
 | [ARM-BOARDS.md](docs/ARM-BOARDS.md) | Orange Pi, Raspberry Pi and other boards |

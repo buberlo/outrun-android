@@ -44,4 +44,13 @@ __pycache__/
 *.stfs
 *.7z
 /58410968*
+# Local Android exports and developer settings
+/assets/
+/userdata/
+/env.txt
+/.env
+/.env.local
+*.aab
+*.pfx
+*.profraw.*
 /.DS_Store

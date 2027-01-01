@@ -1,16 +1,22 @@
 # OutRun on the RG Rotate
 
+[Deutsche Anleitung](RG-ROTATE-DE.md) · [Controls](#display-and-controls) · [Sustained test](#sustained-test-on-stock-android) · [Compiler profile](#local-profile-guided-optimization)
+
 This target builds the Android ARM64 fork at `5f64eae` (0.9.4) for Android 11 or later. It uses the device's Vulkan driver. Keep your package, generated C++, profiles, signing key, runtime files, and APK private.
 
 ## Local build on Apple Silicon
 
-Use a separate, mounted build directory with symlink support, a path without spaces and adequate free space. This checkout uses `/Volumes/OutRunBuild`. On this Mac the build volume is a case-sensitive APFS sparse image on the USB HDD. Prefer a local SSD for builds. A fresh checkout needs Git, CMake 4, Ninja, Python 3.11+, Apple Clang, Homebrew LLVM, JDK 17, Android SDK 35, build-tools 35.0.0, NDK 29.0.14206865 and Android SDK CMake 3.22.1 for DXC. Paths are configurable in the environment. The APK targets ARM64 with API 30 as the minimum.
+Use a separate build directory on a case-sensitive volume with symlink support, a path without spaces and adequate free space. The tested host used a case-sensitive APFS volume mounted at `/Volumes/OutRunBuild`. Set `OUTRUN_ROOT` to an existing directory on your own build volume. Keep the same path for subsequent builds. The host SDK build currently targets macOS 26.0.
+
+A fresh checkout needs Git, CMake 4, Ninja, Python 3.11+, Apple Clang, Homebrew LLVM, JDK 17, Android SDK 35, platform-tools, build-tools 35.0.0, NDK 29.0.14206865 and Android SDK CMake 3.22.1 for DXC. See [environment.sh](../tools/rotate/environment.sh) for paths. The APK targets ARM64 with API 30 as the minimum.
 
 From the checkout, pass the path to your own XBLA base-game file, inside the title's 000D0000 folder. The importer refuses a mismatched executable and leaves the original package alone.
 
 ```bash
 export OUTRUN_ROOT=/Volumes/OutRunBuild
-bash tools/rotate/build.sh all "$HOME"/Downloads/58410968/000D0000/375*
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+bash tools/rotate/build.sh all "/path/to/58410968/000D0000/BASE_GAME_FILE"
 ```
 
 The build pins and patches the SDK, Plume, XenosRecomp, DXC and ncnn. ReXGlue runs on the Mac and emits C++ under `generated/default`. The build verifies the guest memory fences. The NDK compiles the game, then the Android build tools sign and verify the APK. For source-only updates use `bash tools/rotate/build.sh apk`. For SDK patches, first run `bash tools/rotate/sdk.sh prepare` and `bash tools/rotate/sdk.sh android`. Keep the dependency trees separate from other ports.
