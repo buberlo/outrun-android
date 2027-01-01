@@ -513,12 +513,15 @@ elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE) AND OUTRUN_NATIV
         CONTENT "// Generated from XenosRecomp/shader_common.h by CMakeLists.txt.\nR\"ORSC(@_or_shader_common@)ORSC\"\n"
         @ONLY)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_or_xr}/shader_common.h")
-    add_custom_command(TARGET outrun POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${_or_dxc_lib}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/native/native_pipelines.bin" "$<TARGET_FILE_DIR:outrun>")
-    add_custom_command(TARGET outrun POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/native/hud" "$<TARGET_FILE_DIR:outrun>/hud")
+    # The Rotate APK stages these directly in build-game.sh, including a stripped DXC.
+    if(NOT (ANDROID AND OUTRUN_RG_ROTATE))
+        add_custom_command(TARGET outrun POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_or_dxc_lib}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/native/native_pipelines.bin" "$<TARGET_FILE_DIR:outrun>")
+        add_custom_command(TARGET outrun POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/native/hud" "$<TARGET_FILE_DIR:outrun>/hud")
+    endif()
 endif()
 
 # Help & Options > Textures (src/texture_packs.cpp): texture dumps, texture packs and AI textures. The upscaler

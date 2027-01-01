@@ -39,6 +39,27 @@ class Scoring(unittest.TestCase):
         with self.assertRaises(ValueError):
             score(trace()+trace(), 1, 121)
 
+    def test_surface(self):
+        samples = [f"0 {line.split()[-1]} 0" for line in trace()]
+        shots = ["16666667\n0 0 0\n0 9223372036854775807 0",
+                 "\n".join(samples[:70]), "\n".join(samples[60:])]
+        result = score(trace(2), 1, 121, shots)
+        self.assertEqual(result['surface']['matches'], 121)
+        self.assertTrue(result['surface']['full_coverage'])
+        self.assertEqual(result['unique'], 61)
+
+    def test_partial_surface(self):
+        samples = [f"0 {line.split()[-1]} 0" for line in trace()]
+        samples[50] = f"0 {SECOND + 1} 0"
+        result = score(trace(), 1, 121, ["\n".join(samples[:100])])
+        self.assertFalse(result['surface']['full_coverage'])
+        self.assertEqual(result['surface']['driver_only'], 1)
+        self.assertEqual(result['surface']['surface_only'], 1)
+        with self.assertRaises(ValueError):
+            score(trace(), 1, 121, ["0 7 0"])
+        with self.assertRaises(ValueError):
+            score(trace(), 1, 121, [])
+
 
 if __name__ == '__main__':
     unittest.main()

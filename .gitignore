@@ -35,6 +35,9 @@ __pycache__/
 *.pdb
 *.xex
 *.apk
+*.apk.idsig
+*.profraw
+*.profdata
 *.p12
 *.keystore
 *.jks

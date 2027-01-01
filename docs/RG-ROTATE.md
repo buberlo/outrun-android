@@ -47,3 +47,41 @@ The independent test needs the screen awake. It presents 2D, 3D and cube texture
 For a timed race, put `OUTRUN_ROTATE_TIMING=1` in the app's private `files/game/env.txt` before launch. Preserve any previous values and restore the file after the test. This opts into VK_GOOGLE_display_timing. Each ROTATE_DISPLAY log entry records a presentation ID, guest refresh ID and actual display timestamp in nanoseconds. Compare the same uninterrupted section with SurfaceFlinger latency observations. To score, run `python3 tools/rotate/score.py LOG FIRST_ID LAST_ID` on a single log covering that driving segment. It rejects missing IDs and counts repeated game refreshes once. The threshold is 30 displayed FPS overall and in each one-second window starting every 100 ms. Report the game clock and pauses separately. A short passing interval only establishes performance in that interval.
 
 Use `OUTRUN_ROTATE_PLACEMENT=1` only for a separate scheduler experiment. It selects fast and slow CPU groups using capacity, since all eight cores report the same maximum frequency. The default uses Android scheduling.
+
+For a read-only capture, start the game with timing enabled and run the following from the checkout as the race loads. Choose a new directory each time. The script checks the model, identifies the game's SurfaceView, saves a rolling SurfaceFlinger sample every second and pulls the current game log. It never records the display or changes input. Inspect the log for the first and last presentation IDs that bound the driving section.
+
+```bash
+python3 tools/rotate/capture.py "$SERIAL" 110 private/run-01
+grep 'Game: stage' private/run-01/race.log
+python3 tools/rotate/score.py private/run-01/race.log "$FIRST_ID" "$LAST_ID" --surface private/run-01
+```
+
+The optional surface comparison deduplicates overlapping Android latency snapshots and compares actual display timestamps. Use `full_coverage` to distinguish a complete match from partial overlap. Timing logs and screenshots belong under the ignored `private/` directory.
+
+## Hardware test record
+
+The test unit reported RG Rotate, T618, Android 12, kernel 5.4.161, 4 KiB pages, 2,593,628 KiB visible RAM and Mali-G52 Vulkan 1.1.191 (driver 0x08800000). The Android base is `5f64eae` and the SDK is `3eb9b51`. All dependency pins are in [fetch.sh](../tools/rotate/fetch.sh). The installed game used title 58410968 revision 0.0.1.5. The initial transfer verified 3,396 files. Updates used the same signature.
+
+The standalone Vulkan test passed launch and resume at 720×720. The real game reached the title, car and transmission selectors, race options, music selection, Palm Beach and Bay Area. The original fixed-array shader conversion failed to compile 114 shaders. Resolving their unit indices at translation time eliminated those failures in these runs.
+
+### Measurements
+
+Single-player F50 with a temporary input script holding the accelerator, original traffic and collisions. Each row covers approximately 87 seconds from 7.52 seconds after the Palm Beach stage marker through the left route into Bay Area. Scene scale was 50%, MSAA 1×, BC decoding on CPU, one reflection face every other frame, static geometry checked every eight frames. We kept the normal game clock and Android system settings. Runs used different cache states and separate starts, so these are observations from individual runs.
+
+| Build or setting | Presentation IDs | Mean FPS | Lowest 1 s FPS | 95th percentile gap | Longest gap | Peak sampled PSS | Battery sensor |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Initial working renderer | 1890–4160 | 26.1 | 3 | 66.4 ms | 696.9 ms | 551 MiB | 32.0–32.5 °C |
+| Descriptor reuse, dynamic uniforms, smaller vertex pool | 2581–5281 | 31.0 | 10 | 49.8 ms | 331.8 ms | 534 MiB | 32.9–34.5 °C |
+| ARMv8.2 game code and frame statistics | 1950–4340 | 27.5 | 9 | 49.8 ms | 398.2 ms | 537 MiB | 32.9–33.1 °C |
+| Same build with drawing thread on cores 6 and 7 | 1709–3995 | 26.2 | 7 | 49.9 ms | 331.9 ms | 555 MiB | 33.2–33.3 °C |
+| Installed build, earlier texture eviction and staggered checks | 2011–4453 | 28.0 | 16 | 49.8 ms | 116.1 ms | 483 MiB | 33.2–33.9 °C |
+
+The installed profile prioritizes the slowest seconds and shorter stalls. Android schedules the threads. The game uses the Android base's ARMv8 instruction selection with Cortex-A75 tuning. Old textures are eligible for release after 360 unused frames. During a race, large DXT scene textures with 30 unchanged checks in a row are checked once every four frames. Their first rewrite may appear up to three frames late. Checking resumes immediately after a gap or detected rewrite. Use `rotate_texture_interval = 1` in the app's `outrun.toml` for a check on every frame. HUD and controller atlases stay on the original path.
+
+The installed build displayed 2,443 distinct game frames in 87.076 seconds with no repeated refresh IDs. All timestamps matched the game layer in SurfaceFlinger. The initial renderer had 77.85 seconds of overlapping SurfaceFlinger data, with all 2,041 timestamps matching in that overlap. The other three comparisons also had full coverage. PSS is the highest periodic sample reported by Android, including proportional swap. The temperature readings come from the battery sensor. Chip temperature was unavailable.
+
+The final run entered Bay Area at 1:21.40 on the race clock, 89.38 seconds after the initial stage marker including the grid and countdown. The screen showed the stage-clear message and the bridge. A hitch was logged at race time 0:29.60. The 30 FPS minimum failed in the first stage. A complete route, sustained 20-minute qualifying run and 60 FPS racing remain unverified. These tests used automatic throttle, without steering. The device opened SDL audio at 48 kHz. Listening quality, simultaneous physical button presses and the 4:3 fallback still need a handheld play test. An earlier build showed slight edge clipping on the post-race course map.
+
+### Controls and lifecycle
+
+A separate run used normal input with the timing and test files removed. Android gamepad events opened the main menu with Start and reached Palm Beach with A. Holding R2 moved the car off the grid to 63 km/h. The check also sent Left and L2, though the steering curve and braking distance were not measured. Start opened Pause and A returned to the race. Pressing Home and bringing the activity back restored the same race with a visible picture. The log recorded a 3.4 s gap while the activity was away. This gap is outside the performance samples. The test ended with the app stopped and normal input restored.

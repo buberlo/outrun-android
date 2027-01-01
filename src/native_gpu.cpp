@@ -387,6 +387,11 @@ REXCVAR_DEFINE_INT32(gpu_native_trust_static, 0, "GPU",
                      "the game's memory only every this many frames (0 or 1 = at every draw). Data that changes after "
                      "that long can be shown up to this many frames late")
     .range(0, 64);
+#ifdef OUTRUN_RG_ROTATE
+REXCVAR_DEFINE_INT32(rotate_texture_interval, 4, "OutRun/Graphics",
+                     "Recheck large stable DXT scene textures every 1-4 frames when driving. A first rewrite "
+                     "can appear up to three frames late. Set to 1 to check every frame.").range(1, 4);
+#endif
 REXCVAR_DEFINE_BOOL(outrun_big_little, false, "OutRun/Graphics",
                     "Linux on ARM with fast and slow cores: keep the drawing thread on the fast ones, with a higher "
                     "priority where the system allows it, and HD HUD texture work on the slow ones");
@@ -839,6 +844,9 @@ struct ResolvedTexture {
   bool pack_pending = false;
   bool replaced = false;  // drawn from a pack or AI image (its own full mip chain: hud_mips)
   uint8_t rewrites = 0;
+#ifdef OUTRUN_RG_ROTATE
+  uint8_t consecutive_checks = 0;
+#endif
   uint32_t addr = 0, span = 0;
   uint64_t content = 0, checked_frame = 0;
   // Full-size depth resolve not copied yet (copy_pending_depth), and the last
@@ -5795,10 +5803,30 @@ uint32_t texture_slot(uint32_t tex, bool may_commit = false) {
     return commit_texture(t, p);
   }
   if (t.texture && t.dynamic && may_commit && t.checked_frame != g.frames + 1) {
+#ifdef OUTRUN_RG_ROTATE
+    // Check immediately on returning to a texture, in menus and for anything
+    // that has ever changed. Stagger the rest by page to avoid a periodic spike.
+    const unsigned format = f[1] & 63;
+    if (t.checked_frame != g.frames || t.rewrites || t.keyboard >= 0 || t.hud_mode >= 0 ||
+        t.replaced || t.pack_pending || t.span < 32768 || format < 18 || format > 20 ||
+        !outrun::player_log::Driving()) {
+      t.consecutive_checks = 0;
+    } else if (t.consecutive_checks >= 30) {
+      const auto interval = std::clamp(REXCVAR_GET(rotate_texture_interval), 1, 4);
+      if ((g.frames + (t.addr >> 12)) % interval) {
+        t.checked_frame = g.frames + 1;
+        return t.slot;
+      }
+    }
+#endif
     t.checked_frame = g.frames + 1;
     uint64_t h = 0;
     const double t_hash = g_prof_draws ? now_ms() : 0.0;
     const bool hashed = hash_bytes_seh(t.addr, t.span, &h);
+#ifdef OUTRUN_RG_ROTATE
+    if (!hashed || h != t.content) t.consecutive_checks = 0;
+    else if (t.consecutive_checks < 30) ++t.consecutive_checks;
+#endif
     if (g_prof_draws) {
       g.rehash_ms += now_ms() - t_hash;
       g.rehash_mb += double(t.span) / 1048576.0;
@@ -11320,11 +11348,18 @@ void present_frame_finish(double p0, double p1, double p2, double p3) {
   // again if drawn later); ones that could not be prepared are tried again.
   // Kept for good, a long session (car select, a race into its later stages)
   // used up the descriptor slots.
-  if ((g.frames % 600) == 300 && REXCVAR_GET(gpu_native_query_test) != 43)  // (test 43: kept for good, as before)
+#ifdef OUTRUN_RG_ROTATE
+  // Decoded RGBA takes up to eight times the space of the guest's DXT.
+  // Release unused menu and course data before a new stage streams in.
+  constexpr uint32_t sweep = 120, keep = 360;
+#else
+  constexpr uint32_t sweep = 600, keep = 1800;
+#endif
+  if ((g.frames % sweep) == sweep / 2 && REXCVAR_GET(gpu_native_query_test) != 43)
     for (auto it = g.textures_by_fetch.begin(); it != g.textures_by_fetch.end();) {
       ResolvedTexture& t = it->second;
       if (t.job) { ++it; continue; }
-      if (t.texture && t.checked_frame + 1800 < g.frames) {
+      if (t.texture && t.checked_frame + keep < g.frames) {
         g.retired_textures.push_back({g.frames, std::move(t.texture), t.slot});
         it = g.textures_by_fetch.erase(it);
       } else if (!t.texture && t.slot == UINT32_MAX) {

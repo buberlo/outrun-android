@@ -10,7 +10,31 @@ SECOND = 1_000_000_000
 DISPLAY = re.compile(r'ROTATE_DISPLAY (\d+) (\d+) (\d+)')
 
 
-def score(lines, first, last):
+def surface_check(actual, snapshots):
+    """Compare the driver's actualPresentTime to SurfaceFlinger's second column."""
+    layer = set()
+    for snapshot in snapshots:
+        for line in snapshot.splitlines():
+            fields = line.split()
+            if len(fields) != 3:
+                continue
+            timestamp = int(fields[1])
+            if 0 < timestamp < 2**63 - 1:
+                layer.add(timestamp)
+    if not layer:
+        raise ValueError('No valid SurfaceFlinger latency data for the game layer')
+    start = max(min(layer), min(actual))
+    end = min(max(layer), max(actual))
+    if end <= start:
+        raise ValueError('No overlap between the log and SurfaceFlinger capture')
+    driver = {t for t in actual if start <= t <= end}
+    screen = {t for t in layer if start <= t <= end}
+    return dict(seconds=(end - start) / SECOND, matches=len(driver & screen),
+                driver_only=len(driver - screen), surface_only=len(screen - driver),
+                full_coverage=driver == screen and len(driver) == len(actual))
+
+
+def score(lines, first, last, snapshots=None):
     if not 0 < first < last:
         raise ValueError('Specify increasing presentation IDs within one run')
     trace = {}
@@ -45,11 +69,14 @@ def score(lines, first, last):
         gaps.append(previous_time - times[-1])
     gaps.sort()
     rate = (len(times) - 1) * SECOND / duration
-    return dict(seconds=duration / SECOND, unique=len(times), repeats=len(trace) - len(times),
+    result = dict(seconds=duration / SECOND, unique=len(times), repeats=len(trace) - len(times),
                 displayed_fps=rate, slowest_second=min(windows), windows=len(windows),
                 p95_ms=gaps[ceil(.95 * len(gaps)) - 1] / 1e6, worst_ms=max(gaps) / 1e6,
                 percent_within_34ms=bisect_right(gaps, 34_000_000) * 100 / len(gaps),
                 interval_meets_30=(rate >= 30 and min(windows) >= 30))
+    if snapshots is not None:
+        result['surface'] = surface_check([t for _, t in trace.values()], snapshots)
+    return result
 
 
 if __name__ == '__main__':
@@ -57,6 +84,8 @@ if __name__ == '__main__':
     parser.add_argument('log', type=Path)
     parser.add_argument('first', type=int)
     parser.add_argument('last', type=int)
+    parser.add_argument('--surface', type=Path, help='Directory with layer*.tsv dumps from SurfaceFlinger --latency')
     args = parser.parse_args()
     with args.log.open(errors='replace') as lines:
-        print(json.dumps(score(lines, args.first, args.last), indent=2))
+        snapshots = None if args.surface is None else (f.read_text() for f in args.surface.glob('layer*.tsv'))
+        print(json.dumps(score(lines, args.first, args.last, snapshots), indent=2))
