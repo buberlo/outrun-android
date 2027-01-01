@@ -6,6 +6,17 @@ import time
 from pathlib import Path
 
 
+def split_sample(response):
+    latency, _, counters = response.partition('ROTATE_PAGES\n')
+    if not latency.strip():
+        raise RuntimeError('The OutRun layer disappeared. Partial samples were saved.')
+    # The second column is actualPresentTime. Ignore zero and the sentinel
+    # SurfaceFlinger uses while a buffer is still waiting to be presented.
+    stamps = [int(row[1]) for line in latency.splitlines() if len(row := line.split()) == 3
+              and row[1].isdigit() and 0 < int(row[1]) < 2**63 - 1]
+    return latency, max(stamps, default=0), counters
+
+
 def capture(serial, seconds, output):
     def shell(command):
         return subprocess.check_output(['adb', '-s', serial, 'shell', '-T', command],
@@ -26,9 +37,15 @@ def capture(serial, seconds, output):
     index = 0
     with (output / 'sys.log').open('w') as system:
         while time.monotonic() - start < seconds:
-            data = shell(f'dumpsys SurfaceFlinger --latency "{layers[0]}"')
-            if not data.strip():
-                raise RuntimeError('The OutRun layer disappeared. Partial samples were saved.')
+            # Collect read-only, system-wide page counters in the same adb
+            # request. They distinguish periods of paging from steady load.
+            response = shell(f'dumpsys SurfaceFlinger --latency "{layers[0]}"; '
+                             'echo ROTATE_PAGES; cat /proc/uptime; '
+                             'grep -E "^(MemAvailable|SwapFree):" /proc/meminfo 2>/dev/null; '
+                             'grep -E "^(pswpin |pswpout |allocstall_|pgmajfault |compact_stall )" '
+                             '/proc/vmstat 2>/dev/null || true')
+            data, latest, counters = split_sample(response)
+            system.write(f'layer{index} latest_present_ns={latest} uptime {counters}')
             (output / f'layer{index}.tsv').write_text(data)
             if index % 6 == 0:
                 system.write(shell("dumpsys battery | grep 'temperature:'; "

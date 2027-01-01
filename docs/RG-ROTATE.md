@@ -39,7 +39,7 @@ The built-in pad routes through the same virtual SDL controller as the original 
 ```bash
 bash tools/rotate/build-probe.sh
 python3 tools/rotate/test-probe.py "$SERIAL"
-python3 tests/rotate/test_score.py
+python3 -m unittest discover -s tests/rotate
 ```
 
 The independent test needs the screen awake. It presents 2D, 3D and cube textures with depth and blending, then checks the four quadrants at launch and after Home and resume. It has a separate package ID.
@@ -56,7 +56,7 @@ grep 'Game: stage' private/run-01/race.log
 python3 tools/rotate/score.py private/run-01/race.log "$FIRST_ID" "$LAST_ID" --surface private/run-01
 ```
 
-The optional surface comparison deduplicates overlapping Android latency snapshots and compares actual display timestamps. Use `full_coverage` to distinguish a complete match from partial overlap. Timing logs and screenshots belong under the ignored `private/` directory.
+The optional surface comparison deduplicates overlapping Android latency snapshots and compares actual display timestamps. Use `full_coverage` to distinguish a complete match from partial overlap. Each sample in `sys.log` records the latest valid presentation timestamp from the corresponding layer snapshot. Compare changes in `pswpin`, `pswpout`, major faults and allocation stalls across consecutive samples near a slow second. These are cumulative system-wide counters. A spike alone cannot identify the app responsible. The less frequent PSS and swap PSS samples describe the game process. Timing logs and screenshots belong under the ignored `private/` directory.
 
 For comparisons, `slowest_second` and the counts in the table sample a one-second window every 100 ms. For acceptance, `exact_low` tests every possible drop in the count by moving the start to each displayed frame. A shortfall between grid points counts as a failure. The first minimum is `exact_start_s` seconds into the sample. Confirm the full interval was captured and the surface comparison matched before treating a pass as valid.
 
