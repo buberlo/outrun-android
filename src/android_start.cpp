@@ -204,6 +204,10 @@ void AndroidPrepare() {
   }
   if (std::freopen("console.txt", "w", stdout)) setvbuf(stdout, nullptr, _IOLBF, 0);
 #ifdef OUTRUN_RG_ROTATE
+  // Plume owns the race renderer. Keep the SDK presenter and guest
+  // interrupts, without a second 512 MiB Xenos graphics allocation on Mali.
+  // A local OUTRUN_ROTATE_NATIVE_ONLY=0 restores the full SDK renderer.
+  setenv("OUTRUN_ROTATE_NATIVE_ONLY", "1", 0);
   // The SDK uses SDL_WaitEvent. On Android each poll sentinel posts a
   // lifecycle wake, which can keep this thread pumping without any input.
   // SDL has already copied its environment by the time AndroidPrepare runs.

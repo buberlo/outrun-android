@@ -92,6 +92,7 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Vertex copy trial, 34 FPS while driving | 2404–5225 | 32.4 | 24 | 49.8 ms | 83.0 ms | 500 MiB | 33.3–33.4 °C |
 | Reuse material descriptors between submissions, 34 FPS while driving | 2429–5307 | 33.1 | 26 | 49.8 ms | 83.0 ms | 528 MiB | 33.3–33.4 °C |
 | Reuse the presenter pipeline, ARMv8.2 and transforms, uncapped | 2461–6102 | 41.8 | 23 | 33.2 ms | 99.5 ms | 548 MiB | 33.3–33.6 °C |
+| Native renderer with SDK presentation only, uncapped | 2537–6124 | 41.2 | 21 | 33.2 ms | 132.8 ms | 490 MiB | 33.5–33.6 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -148,6 +149,14 @@ With all three changes, the harbor passed at an exact minimum of 33 FPS through 
 Two presentation IDs were absent. Both gaps spanned a single refresh (16.59 and 16.60 ms). The timing tool counts only observed, distinct refreshes. An interior ID gap requires complete, matching SurfaceFlinger data and at most 17.5 ms between its neighbors on the Rotate. Missing endpoints, longer gaps or incomplete independent coverage still reject the run.
 
 A separate interval from the same run covers the first 69.07 seconds of Bay Area, presentation IDs 5898–8998. The two samples overlap around the gate. All 3,099 displayed timestamps matched Android and two skipped IDs were excluded. Mean 44.85 FPS, exact low 35 FPS, 95th percentile 33.2 ms, longest gap 83.0 ms. This section passed the minimum while the overall run fell short. This was the left fork, with no steering. The run did not verify a finish.
+
+### Avoiding duplicate graphics memory
+
+The native renderer takes over at frame 1. The Rotate previously initialized the SDK's Xenos renderer as well, including its 512 MiB shared-memory buffer on this device. The Rotate build now requests the SDK command reader and presenter alone when `gpu_native` is enabled. The SDK still handles ring reads, interrupts and the guest frame counter. The separate native renderer handles draws and copies. Set `OUTRUN_ROTATE_NATIVE_ONLY=0` in the local test environment to bring back the full Xenos renderer for comparison or troubleshooting. Use the full path for SDK GPU trace replay.
+
+After applying `sdk-rotate-native.patch`, the test ran with the previous game's identical native library and the switch set manually. It reached Bay Area at 1:21.37 and displayed the full square HUD, bridge and traffic. All 3,587 frames matched SurfaceFlinger over 87.09 seconds, with a single skipped presentation ID. The peak sampled process PSS fell from 548 to 490 MiB. Android's system-wide available memory stayed above 814 MiB during the capture. A driver allocation and an app PSS sample measure different things.
+
+There were 36 of 861 windows below 30 FPS. The harbor dropped to 26 FPS around 29.6 s with the fast cores limited to 1.23 GHz and no swap I/O in the following sample. The lowest second started at 42.0 s, coinciding with 5,550 pages swapped in, 5,239 swapped out and four allocation stalls across Android. These counters do not isolate the cause. The memory savings alone did not establish a stable frame rate.
 
 ### Guest math checks
 

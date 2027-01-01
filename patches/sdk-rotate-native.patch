@@ -1,0 +1,42 @@
+--- a/src/graphics/vulkan/graphics_system.cpp
++++ b/src/graphics/vulkan/graphics_system.cpp
+@@ -11,2 +11,6 @@
+
++#include <cstdlib>
++#include <cstring>
++#include <rex/cvar.h>
++#include <rex/logging.h>
+ #include <rex/graphics/vulkan/command_processor.h>
+@@ -17,2 +21,23 @@
+ namespace rex::graphics::vulkan {
++
++namespace {
++// Plume renders the native game's draws and feeds the SDK presenter directly.
++// Keep the SDK ring reader, register writes, interrupts and guest frame counter.
++// The duplicate Xenos renderer would need another 512 MiB on non-sparse Vulkan.
++class OutRunNativeProcessor final : public CommandProcessor {
++ public:
++  using CommandProcessor::CommandProcessor;
++  void IssueSwap(uint32_t, uint32_t, uint32_t) override {}
++  void TracePlaybackWroteMemory(uint32_t, uint32_t) override {}
++  void RestoreEdramSnapshot(const void*) override {}
++ private:
++  bool SetupContext() override { return CommandProcessor::SetupContext(); }
++  void ShutdownContext() override { CommandProcessor::ShutdownContext(); }
++  Shader* LoadShader(xenos::ShaderType, uint32_t, const uint32_t*, uint32_t) override {
++    return nullptr;
++  }
++  bool IssueDraw(xenos::PrimitiveType, uint32_t, IndexBufferInfo*, bool) override { return true; }
++  bool IssueCopy() override { return true; }
++};
++}  // namespace
+
+@@ -31,2 +56,8 @@
+ std::unique_ptr<CommandProcessor> VulkanGraphicsSystem::CreateCommandProcessor() {
++  const char* native_only = std::getenv("OUTRUN_ROTATE_NATIVE_ONLY");
++  if (native_only && std::strcmp(native_only, "1") == 0 &&
++      rex::cvar::GetFlagByName("gpu_native") == "true") {
++    REXGPU_INFO("Rotate: native renderer with SDK presentation only");
++    return std::make_unique<OutRunNativeProcessor>(this, kernel_state_);
++  }
+   return std::make_unique<VulkanCommandProcessor>(this, kernel_state_);
