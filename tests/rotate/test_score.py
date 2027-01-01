@@ -15,7 +15,20 @@ class Scoring(unittest.TestCase):
         result = score(trace(), 1, 121)
         self.assertEqual(result['slowest_second'], 60)
         self.assertEqual(result['windows'], 11)
+        self.assertEqual(result['windows_at_least_60'], 11)
+        self.assertEqual(result['windows_below_30'], 0)
         self.assertTrue(result['interval_meets_30'])
+
+    def test_sustained_dip(self):
+        # A fast first second cannot cover a stall at the end.
+        lines = trace()[:61]
+        lines += [f'log ROTATE_DISPLAY {62+i} 61 {2*SECOND+(i+1)*SECOND//60}' for i in range(60)]
+        result = score(lines, 1, 121)
+        self.assertEqual(result['slowest_start_s'], 1.0)
+        self.assertEqual(result['slowest_second'], 0)
+        self.assertEqual(result['windows_below_30'], 5)
+        self.assertEqual(result['windows_at_least_60'], 1)
+        self.assertFalse(result['interval_meets_30'])
 
     def test_repeated(self):
         result = score(trace(2), 1, 121)

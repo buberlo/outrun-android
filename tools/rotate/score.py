@@ -71,6 +71,9 @@ def score(lines, first, last, snapshots=None):
     rate = (len(times) - 1) * SECOND / duration
     result = dict(seconds=duration / SECOND, unique=len(times), repeats=len(trace) - len(times),
                 displayed_fps=rate, slowest_second=min(windows), windows=len(windows),
+                slowest_start_s=windows.index(min(windows)) / 10,
+                windows_below_30=sum(n < 30 for n in windows),
+                windows_at_least_60=sum(n >= 60 for n in windows),
                 p95_ms=gaps[ceil(.95 * len(gaps)) - 1] / 1e6, worst_ms=max(gaps) / 1e6,
                 percent_within_34ms=bisect_right(gaps, 34_000_000) * 100 / len(gaps),
                 interval_meets_30=(rate >= 30 and min(windows) >= 30))

@@ -81,10 +81,13 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Reuse reflection faces before building their draw lists, native indexed draw experiment | 1800–4702 | 33.3 | 21 | 49.8 ms | 99.7 ms | 531 MiB | 33.4 °C |
 | Same settings with direct local function calls | 1779–4729 | 33.9 | 22 | 49.8 ms | 99.6 ms | 534 MiB | 33.4 °C |
 | ARM matrix, constant updates and copies, reuse draw storage | 1797–4889 | 35.5 | 24 | 33.3 ms | 99.6 ms | 555 MiB | 33.3–33.4 °C |
+| Fresh profile with ARM optimizations | 2117–5391 | 37.6 | 25 | 33.2 ms | 83.0 ms | 538 MiB | 33.2–34.1 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
 The native draw trials, including the ARM math run, used `OUTRUN_ROTATE_NATIVE_DRAW=1` in the temporary `env.txt`. This skips Xenos packet generation for two indexed draw call sites while the native device owns rendering. Leave it unset for normal packet processing. Reflection reuse only skips a face renderer when the existing cube has already been accepted for reuse and the guest loop index agrees with the resolve order. Both runs entered Bay Area at 1:21.39 on the race clock. The slowest section was still near 30 seconds.
+
+With the refreshed profile, all 3,275 display timestamps matched, including the 83 ms gap. The slowest one-second window started 29.7 seconds into the sample. Of 862 overlapping windows, 27 contained fewer than 30 new frames, down from 95 on the preceding build. The starts clustered at 29.3–30.3, 30.9–31.5, 35.3–35.9 and 81.7–81.8 seconds. Bay Area started at 1:21.36 on the game clock. The score tool reports these counts and the first minimum relative to the selected interval. Adjacent windows overlap by 900 ms.
 
 The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output and only verifies the two math hooks. Disable it for timing.
 
