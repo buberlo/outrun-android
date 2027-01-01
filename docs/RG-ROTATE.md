@@ -91,6 +91,7 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Limit only during driving, 33 FPS, 720×720 | 2473–5295 | 32.4 | 27 | 49.7 ms | 83.0 ms | 527 MiB | 33.4–33.5 °C |
 | Vertex copy trial, 34 FPS while driving | 2404–5225 | 32.4 | 24 | 49.8 ms | 83.0 ms | 500 MiB | 33.3–33.4 °C |
 | Reuse material descriptors between submissions, 34 FPS while driving | 2429–5307 | 33.1 | 26 | 49.8 ms | 83.0 ms | 528 MiB | 33.3–33.4 °C |
+| Reuse the presenter pipeline, ARMv8.2 and transforms, uncapped | 2461–6102 | 41.8 | 23 | 33.2 ms | 99.5 ms | 548 MiB | 33.3–33.6 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -141,6 +142,12 @@ The game renderer and the SDK presenter have separate pipelines. With the game c
 Apply `sdk-rotate-paint.patch` through the normal `sdk.sh prepare` and `sdk.sh android` steps before rebuilding the APK. Successful creations record the swapchain format. Format changes still trigger the existing wait and rebuild. With timing enabled, check `ROTATE_PAINT_PIPELINE` in the game log. Consecutive draws with the same effect and format should reuse the pipeline.
 
 The SDK's target helper also appended `-march=armv8-a` after the Rotate build's explicit CPU flags. The Rotate targets now omit that override when a specific architecture was requested. In the generated Ninja rules, verify that the game, hooks, native renderer and Plume use the intended final `-march`. On this unit the CPU flags include `atomics`, `asimdhp` and `asimddp`.
+
+With all three changes, the harbor passed at an exact minimum of 33 FPS through the first 38 seconds. The full 87.09-second run missed 30 FPS in 15 of 861 sampled windows. The lowest began at 47.12 seconds, when the big cores were limited to 1,228 MHz and the game's swap PSS had risen from 49 to 255 MiB within 13 seconds. The log shows one presenter pipeline creation. All 3,640 displayed frames matched SurfaceFlinger. Bay Area started at 1:21.42, 89.37 seconds from the stage marker. The compiler discarded stale counts for five changed functions.
+
+Two presentation IDs were absent. Both gaps spanned a single refresh (16.59 and 16.60 ms). The timing tool counts only observed, distinct refreshes. An interior ID gap requires complete, matching SurfaceFlinger data and at most 17.5 ms between its neighbors on the Rotate. Missing endpoints, longer gaps or incomplete independent coverage still reject the run.
+
+A separate interval from the same run covers the first 69.07 seconds of Bay Area, presentation IDs 5898–8998. The two samples overlap around the gate. All 3,099 displayed timestamps matched Android and two skipped IDs were excluded. Mean 44.85 FPS, exact low 35 FPS, 95th percentile 33.2 ms, longest gap 83.0 ms. This section passed the minimum while the overall run fell short. This was the left fork, with no steering. The run did not verify a finish.
 
 ### Guest math checks
 

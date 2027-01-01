@@ -70,6 +70,23 @@ class Scoring(unittest.TestCase):
         self.assertTrue(result['surface']['full_coverage'])
         self.assertEqual(result['unique'], 61)
 
+    def test_mailbox_requires_independent_confirmation(self):
+        lines = [f'ROTATE_DISPLAY {i + 1 + (i >= 30)} {i + 1} {SECOND+i*SECOND//60}'
+                 for i in range(121)]
+        samples = [f"0 {line.split()[-1]} 0" for line in lines]
+        result = score(lines, 1, 122, samples)
+        self.assertEqual(result['skipped_present_ids'], 1)
+        self.assertEqual(result['unique'], 121)
+        self.assertEqual(result['exact_low'], 60)
+        with self.assertRaises(ValueError):
+            score(lines, 1, 122)
+        with self.assertRaises(ValueError):
+            score(lines, 1, 122, samples[1:])
+        with self.assertRaises(ValueError):
+            score(lines, 1, 122, samples + ['0 1499999999 0'])
+        with self.assertRaises(ValueError):
+            score(lines[:30]+lines[31:], 1, 122, samples[:30]+samples[31:])
+
     def test_partial_surface(self):
         samples = [f"0 {line.split()[-1]} 0" for line in trace()]
         samples[50] = f"0 {SECOND + 1} 0"

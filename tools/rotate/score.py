@@ -47,14 +47,21 @@ def score(lines, first, last, snapshots=None):
             if present in trace:
                 raise ValueError(f'Duplicate presentation record {present}')
             trace[present] = (refresh, time)
-    if len(trace) != last - first + 1:
+    skipped = last - first + 1 - len(trace)
+    if first not in trace or last not in trace or (skipped and snapshots is None):
         raise ValueError('Incomplete trace. Missing presentation IDs cannot establish the minimum FPS.')
     times = []
-    previous_id = previous_time = 0
-    for i in range(first, last + 1):
+    previous_id = previous_time = previous_present = 0
+    for i in sorted(trace):
         refresh, time = trace[i]
         if time <= previous_time or not refresh or refresh < previous_id:
             raise ValueError('Invalid display timestamp or out-of-order game refresh')
+        # A mailbox submission can be superseded before scanout. Only accept
+        # an ID gap between adjacent 60 Hz refreshes, with independent
+        # confirmation of *all* timestamps below. Never infer a frame.
+        if previous_present and i != previous_present + 1 and time - previous_time > 17_500_000:
+            raise ValueError('Missing presentation ID across more than one display refresh')
+        previous_present = i
         if refresh != previous_id:
             times.append(time)
         previous_id, previous_time = refresh, time
@@ -75,6 +82,7 @@ def score(lines, first, last, snapshots=None):
     gaps.sort()
     rate = (len(times) - 1) * SECOND / duration
     result = dict(seconds=duration / SECOND, unique=len(times), repeats=len(trace) - len(times),
+                skipped_present_ids=skipped,
                 displayed_fps=rate, slowest_second=min(windows), windows=len(windows),
                 slowest_start_s=windows.index(min(windows)) / 10,
                 exact_low=exact, exact_start_s=(at - times[0]) / SECOND,
@@ -85,6 +93,8 @@ def score(lines, first, last, snapshots=None):
                 interval_meets_30=(rate >= 30 and exact >= 30))
     if snapshots is not None:
         result['surface'] = surface_check([t for _, t in trace.values()], snapshots)
+        if skipped and not result['surface']['full_coverage']:
+            raise ValueError('Missing presentation ID without complete SurfaceFlinger confirmation')
     return result
 
 

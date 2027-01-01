@@ -117,6 +117,6 @@ nothing, so leave it alone otherwise.
 | Device | Graphics | System | Render Scale | Race, on screen | By |
 |---|---|---|---|---|---|
 | Galaxy A70 | Adreno 612, Turnip | Android 15 | 50%, AA 2x | 46 FPS full screen, 51 FPS in 16:9, 56 FPS upright | this project |
-| RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1×, 720×720 output | ARM math, native draw trial and fresh profile. 37.6 displayed FPS over 87.1 s, slowest second 25 FPS. All 3,275 timestamps matched SurfaceFlinger. 27 of 862 sliding windows fell below 30 FPS. Reusing Vulkan state with that same profile gave 36.8 FPS with a 25 FPS low. An optional 34 FPS limit with a new profile averaged 33.3 FPS with a low of 28. 15 of 861 windows missed 30 FPS. | [Rotate tests](RG-ROTATE.md) |
+| RG Rotate | Mali-G52, stock Vulkan 1.1.191 | Android 12 | 50%, 1×, 720×720 output | Reused the final presenter pipeline and enabled ARMv8.2. Palm Beach through the next gate averaged 41.8 FPS with a 23 FPS low over 87.1 s. The first 69.1 s of Bay Area averaged 44.9 FPS with a 35 FPS low. Both matched SurfaceFlinger. The best exact low on the initial section remains 28 FPS from an earlier 34 FPS limit trial. | [Rotate tests](RG-ROTATE.md) |
 
 Tried another one? Add a row.
