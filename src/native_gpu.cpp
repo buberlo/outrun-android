@@ -101,6 +101,7 @@
 #include "plume_vulkan.h"
 #ifdef OUTRUN_RG_ROTATE
 #include "rotate/vulkan_bindings.h"
+#include "rotate/used_units.h"
 #include <stdexcept>
 #endif
 #include "native_vk_output.h"
@@ -816,6 +817,9 @@ struct Element {
 
 struct HostShader {
   std::unique_ptr<RenderShader> shader;
+#ifdef OUTRUN_RG_ROTATE
+  uint16_t sampled_units = 0xffff;
+#endif
   std::vector<Element> inputs;                  // vertex shaders: from the microcode
   std::vector<uint8_t> container;               // vertex shaders: for re-parsing live microcode
   uint32_t cb_bytes = 4096;                     // constant-buffer bytes the shader reads (<hash>.cbsize)
@@ -4018,6 +4022,9 @@ RenderShader* load_cached_shader(HostShader& hs, bool vertex) {
     static thread_local std::vector<uint8_t> code;
     int64_t cb = -1;
     if (outrun::native_shaders::Cached(hs.hash, vertex, code, cb)) {
+#ifdef OUTRUN_RG_ROTATE
+      hs.sampled_units = outrun::rotate::UsedUnits(code);
+#endif
       if (g_vulkan && vertex) lower_vertex_locations(code, hs.hash);
       hs.shader = g.device->createShader(code.data(), code.size(), "main",
                                          g_vulkan ? RenderShaderFormat::SPIRV : RenderShaderFormat::DXIL);
@@ -4040,6 +4047,9 @@ RenderShader* load_cached_shader(HostShader& hs, bool vertex) {
     std::fseek(f, 0, SEEK_SET);
     std::fread(dxil.data(), 1, dxil.size(), f);
     std::fclose(f);
+#ifdef OUTRUN_RG_ROTATE
+    hs.sampled_units = outrun::rotate::UsedUnits(dxil);
+#endif
     if (g_vulkan && vertex) lower_vertex_locations(dxil, hs.hash);
     hs.shader = g.device->createShader(dxil.data(), dxil.size(), "main",
                                        g_vulkan ? RenderShaderFormat::SPIRV : RenderShaderFormat::DXIL);
@@ -6579,7 +6589,7 @@ void exact_depth(uint32_t consts) {  // (guest memory)
   }
 }
 
-void set_common_state(uint32_t dev, const uint32_t* prepared_slots) {
+void set_common_state(uint32_t dev, const uint32_t* prepared_slots, [[maybe_unused]] uint16_t sampled_units) {
   // The root signature and the bindless tables stay bound for the whole
   // command list (re-setting them every draw reset all root bindings).
   if (!g.layout_bound) {
@@ -6699,6 +6709,18 @@ void set_common_state(uint32_t dev, const uint32_t* prepared_slots) {
   outrun::rotate::Material material;
 #endif
   for (uint32_t s = 0; s < 16; ++s) {
+#ifdef OUTRUN_RG_ROTATE
+    // The driver still requires valid descriptors for the whole array.
+    // Keep unused entries identical across materials to maximize set reuse.
+    if (!(sampled_units & (1u << s)) || !g_textures[s]) {
+      material.flat[s] = g.textures->views[0];
+      material.volume[s] = static_cast<VulkanTexture*>(g.white_volume.get())->imageView;
+      material.cube[s] = g.textures->views[g.white_cube_slot];
+      material.sampler[s] = g.samplers->handles[0];
+      sh[s] = sh[16 + s] = sh[32 + s] = sh[48 + s] = s;
+      continue;
+    }
+#endif
     sh[s] = prepared_slots && prepared_slots[s] ? prepared_slots[s] : texture_slot(g_textures[s]);
     // TextureCube descriptor index (XenosRecomp's shared constants: 2D at s, 3D
     // at 16 + s, cube at 32 + s, sampler at 48 + s): an uploaded cube map, or a
@@ -7597,10 +7619,12 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // Preserve the results only for this draw. Resolved images, pending jobs
   // and rewritten textures must still go through the commit path next draw.
   uint32_t slots[16]{};
+  const uint16_t sampled_units = vsh.sampled_units | (ps ? g.shaders.at(ps_obj).sampled_units : 0);
   for (uint32_t s = 0; s < 16; ++s)
-    if (g_textures[s]) slots[s] = texture_slot(g_textures[s], true);
+    if ((sampled_units & (1u << s)) && g_textures[s]) slots[s] = texture_slot(g_textures[s], true);
   const uint32_t* prepared_slots = slots;
 #else
+  constexpr uint16_t sampled_units = 0xffff;
   const uint32_t* prepared_slots = nullptr;
   for (uint32_t s = 0; s < 16; ++s) texture_slot(g_textures[s], true);
 #endif
@@ -7641,7 +7665,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     }
   }
   for (uint32_t s = 0; s < 16; ++s)
-    if ((!prepared_slots || !prepared_slots[s]) && texture_pending(g_textures[s])) {
+    if ((sampled_units & (1u << s)) && (!prepared_slots || !prepared_slots[s]) && texture_pending(g_textures[s])) {
       ++g.skipped; ++g.skip_reason[6]; return;
     }
   ensure_room(uint64_t(host_stride) * vcount + uint64_t(icount) * 4 + 16384);
@@ -7925,7 +7949,7 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
     g_interp.next.vp = vph;
     g_interp.next_pending = true;
   }
-  set_common_state(dev, prepared_slots);
+  set_common_state(dev, prepared_slots, sampled_units);
   if (uw_on) set_ultrawide_scissor(dev, uw);
   g_interp.next_pending = false;
   if (tracing()) {
