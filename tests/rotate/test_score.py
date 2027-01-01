@@ -37,6 +37,15 @@ class Scoring(unittest.TestCase):
         self.assertEqual(result['percent_within_34ms'], 100)
         self.assertFalse(score(trace(3), 1, 121)['interval_meets_30'])
 
+    def test_dip_between_grid_points(self):
+        lines = [f'ROTATE_DISPLAY {i+1} {i+1} {SECOND+i*SECOND//30}' for i in range(61)]
+        lines[31] = f'ROTATE_DISPLAY 32 32 {2*SECOND+50_000_000}'
+        result = score(lines, 1, 61)
+        self.assertEqual(result['slowest_second'], 30)
+        self.assertEqual(result['exact_low'], 29)
+        self.assertAlmostEqual(result['exact_start_s'], 1 / 30)
+        self.assertFalse(result['interval_meets_30'])
+
     def test_stall(self):
         lines = trace()
         for i in range(20, 60):

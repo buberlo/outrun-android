@@ -64,6 +64,11 @@ def score(lines, first, last, snapshots=None):
     # Half-open at the left edge so two adjacent seconds never share the boundary frame.
     windows = [bisect_right(times, t + SECOND) - bisect_right(times, t)
                for t in range(times[0], previous_time - SECOND + 1, SECOND // 10)]
+    # Keep the 100 ms grid for comparing runs. The count can only fall
+    # when a distinct frame exits on the left. Check every such boundary
+    # as well, including when a repeated final frame extends the trace.
+    exact, at = min((bisect_right(times, t + SECOND) - i - 1, t)
+                    for i, t in enumerate(times) if t <= previous_time - SECOND)
     gaps = [b - a for a, b in zip(times, times[1:])]
     if previous_time > times[-1]:
         gaps.append(previous_time - times[-1])
@@ -72,11 +77,12 @@ def score(lines, first, last, snapshots=None):
     result = dict(seconds=duration / SECOND, unique=len(times), repeats=len(trace) - len(times),
                 displayed_fps=rate, slowest_second=min(windows), windows=len(windows),
                 slowest_start_s=windows.index(min(windows)) / 10,
+                exact_low=exact, exact_start_s=(at - times[0]) / SECOND,
                 windows_below_30=sum(n < 30 for n in windows),
                 windows_at_least_60=sum(n >= 60 for n in windows),
                 p95_ms=gaps[ceil(.95 * len(gaps)) - 1] / 1e6, worst_ms=max(gaps) / 1e6,
                 percent_within_34ms=bisect_right(gaps, 34_000_000) * 100 / len(gaps),
-                interval_meets_30=(rate >= 30 and min(windows) >= 30))
+                interval_meets_30=(rate >= 30 and exact >= 30))
     if snapshots is not None:
         result['surface'] = surface_check([t for _, t in trace.values()], snapshots)
     return result

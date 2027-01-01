@@ -58,6 +58,8 @@ python3 tools/rotate/score.py private/run-01/race.log "$FIRST_ID" "$LAST_ID" --s
 
 The optional surface comparison deduplicates overlapping Android latency snapshots and compares actual display timestamps. Use `full_coverage` to distinguish a complete match from partial overlap. Timing logs and screenshots belong under the ignored `private/` directory.
 
+For comparisons, `slowest_second` and the counts in the table sample a one-second window every 100 ms. For acceptance, `exact_low` tests every possible drop in the count by moving the start to each displayed frame. A shortfall between grid points counts as a failure. The first minimum is `exact_start_s` seconds into the sample. Confirm the full interval was captured and the surface comparison matched before treating a pass as valid.
+
 ## Hardware test record
 
 The test unit reported RG Rotate, T618, Android 12, kernel 5.4.161, 4 KiB pages, 2,593,628 KiB visible RAM and Mali-G52 Vulkan 1.1.191 (driver 0x08800000). The Android base is `5f64eae` and the SDK is `3eb9b51`. All dependency pins are in [fetch.sh](../tools/rotate/fetch.sh). The installed game used title 58410968 revision 0.0.1.5. The initial transfer verified 3,396 files. Updates used the same signature.
@@ -107,6 +109,8 @@ The 34 FPS test matched all 2,901 presentations. Only 15 of 861 windows fell bel
 The limit now applies only while the race clock is running. With timing enabled, the log marks these intervals with `ROTATE_DRIVING`. The two trials at 33 and 34 FPS reached stage 2 in 89.36 and 89.39 seconds from the stage marker, with 1:21.39 and 1:21.36 on the game clock. SurfaceFlinger confirmed all 2,823 and 2,822 presentations. The tests missed 30 FPS in 34 and 87 of 861 windows respectively. In the vertex trial the fast cores spent the driving interval at the 1,228 MHz ceiling. These runs do not establish an improvement from the vertex code.
 
 Using 360×360 for the final Android surface hurt small type and still missed 30 FPS in 46 of 861 windows. All 3,230 timestamps matched. Keep the final surface at 720×720.
+
+Rechecking the recorded frames at every possible start gave exact lows of 25 (fresh ARM profile), 24 (Vulkan state), 23 (vector uniforms), 28 (first 34 FPS test), 25 (360×360 output), 26 (33 FPS while driving), 24 (vertex trial) and 25 (persistent descriptors). No recorded interval qualifies for a 30 FPS minimum.
 
 ### Vertex and descriptor checks
 
