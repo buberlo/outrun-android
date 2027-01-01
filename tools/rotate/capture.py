@@ -17,7 +17,10 @@ def split_sample(response):
     return latency, max(stamps, default=0), counters
 
 
-def capture(serial, seconds, output):
+def capture(serial, seconds, output, stop=None, *, attempts=None):
+    """Capture for at most seconds. A caller can signal the end of a race
+    with stop(). Save two more layer snapshots to cover delayed reports.
+    """
     def shell(command):
         return subprocess.check_output(['adb', '-s', serial, 'shell', '-T', command],
                                        text=True, errors='replace', timeout=15)
@@ -32,9 +35,15 @@ def capture(serial, seconds, output):
     log = shell(app + 'ls -t logs/outrun_*.log | head -1' + "'").strip()
     if not re.fullmatch(r'logs/outrun_\d+\.log', log):
         raise ValueError('No game log in private storage')
+    if attempts is not None:
+        if stop is not None or attempts < 1:
+            raise ValueError('Specify one positive attempt count or a stop callback')
+        def stop():
+            return int(shell(app + f'grep -c "ROTATE_DRIVING end " {log} || true' + "'")) >= attempts
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     start = time.monotonic()
     index = 0
+    final_sample = None
     with (output / 'sys.log').open('w') as system:
         while time.monotonic() - start < seconds:
             # Collect read-only, system-wide page counters in the same adb
@@ -56,12 +65,18 @@ def capture(serial, seconds, output):
                                    "grep -E 'Temperature.*(soc-|cputop-|gpu-|board-)thmzone' | head -4; "
                                    "dumpsys meminfo outrun.recomp:game | grep 'TOTAL PSS'; date"))
                 system.flush()
+            if final_sample is None and stop is not None and stop():
+                final_sample = index + 2
             index += 1
+            if final_sample is not None and index > final_sample:
+                break
             time.sleep(max(0, start + index - time.monotonic()))
     lines = shell(app + f'cat {log}' + "'")
     (output / 'race.log').write_text(lines)
     if 'ROTATE_DISPLAY' not in lines:
         raise ValueError('No display timestamps. Enable OUTRUN_ROTATE_TIMING=1 before launching the game.')
+    if attempts is not None and lines.count('ROTATE_DRIVING end ') < attempts:
+        raise ValueError('Capture timed out. The incomplete log was saved.')
     print(f'Saved {index} layer snapshots and {log} to {output}')
 
 
@@ -70,7 +85,8 @@ if __name__ == '__main__':
     parser.add_argument('serial')
     parser.add_argument('seconds', type=int)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--attempts', type=int, help='Stop after this many driving intervals in a fresh launch')
     args = parser.parse_args()
     if args.seconds < 1:
         parser.error('seconds must be positive')
-    capture(args.serial, args.seconds, args.output)
+    capture(args.serial, args.seconds, args.output, attempts=args.attempts)

@@ -63,6 +63,15 @@ The optional surface comparison deduplicates overlapping Android latency snapsho
 
 For the standard left-fork comparison, use `python3 tools/rotate/palm.py private/run-01`. It selects the same 87-second stretch from the stage marker, requires Bay Area and a complete SurfaceFlinger match and reports the gate time. A pause, a shorter run or a different route needs separate analysis. A pass here only covers this section.
 
+To score whole attempts, launch with timing enabled and start this capture before the first countdown. Use a fresh game launch and a new output directory. In this example 600 seconds is a timeout. The capture ends automatically after the first driving interval and two more layer samples.
+
+```bash
+python3 tools/rotate/capture.py "$SERIAL" 600 private/run-02 --attempts 1
+python3 tools/rotate/races.py private/run-02
+```
+
+For multiple races raise both the timeout and attempt count. The capture is read-only. Drive normally and return to the menu or ranking screen after each race. Pausing, omitting a boundary, or failing the SurfaceFlinger comparison invalidates the combined measurement. `races.py` brackets each pair of driving markers with at least 250 ms on either side in the log to allow for delayed presentation reports. FPS uses the driver's actual display times. The result includes the outcome, so a timeout can establish frame rate for that attempt without counting as a route finish. Keep the sum of driving intervals separate from the duration of the entire session.
+
 For comparisons, `slowest_second` and the counts in the table sample a one-second window every 100 ms. For acceptance, `exact_low` tests every possible drop in the count by moving the start to each displayed frame. A shortfall between grid points counts as a failure. The first minimum is `exact_start_s` seconds into the sample. Confirm the full interval was captured and the surface comparison matched before treating a pass as valid.
 
 ## Hardware test record
