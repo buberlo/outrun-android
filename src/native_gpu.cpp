@@ -104,6 +104,7 @@
 #include "rotate/used_units.h"
 #include "rotate/constant_cache.h"
 #include "rotate/guest_math.h"
+#include "rotate/vertex_layout.h"
 #include <stdexcept>
 #endif
 #include "native_vk_output.h"
@@ -817,9 +818,21 @@ struct Element {
   uint16_t swizzle = kIdentitySwizzle;
 };
 
+// Host vertex format per element: as small as the source allows (a vertex
+// used to be 16 bytes per element: ~100 MB of cached vertices in Dam).
+enum class HostKind : uint8_t { kRecord, kF32, kU32, kU8x4, kU16x2, kU16x4, kRaw };
+struct HostFmt {
+  RenderFormat format;
+  uint32_t size;
+  HostKind kind;
+};
+
+HostFmt host_format(const Element& el);
+
 struct HostShader {
   std::unique_ptr<RenderShader> shader;
 #ifdef OUTRUN_RG_ROTATE
+  outrun::rotate::VertexLayout<HostFmt> input_layout;
   uint16_t sampled_units = 0xffff;
 #endif
   std::vector<Element> inputs;                  // vertex shaders: from the microcode
@@ -4014,6 +4027,9 @@ void parse_vertex_inputs(const std::vector<uint8_t>& blob, HostShader& hs, uint3
                          (templ == kIdentitySwizzle || templ == 0) && live ? live : kIdentitySwizzle});
     hs.strides[f->slot] = f->stride;
   }
+#ifdef OUTRUN_RG_ROTATE
+  hs.input_layout.Prepare(hs.inputs, hs.strides, host_format);
+#endif
   hs.parsed_live = live_micro;
 }
 
@@ -4313,15 +4329,6 @@ inline uint32_t fetch_pair(uint32_t addr, uint32_t endian) {
   const uint32_t w = fetch_dword(addr, endian);
   return (endian & 4) ? (w << 16) | (w >> 16) : w;
 }
-
-// Host vertex format per element: as small as the source allows (a vertex
-// used to be 16 bytes per element: ~100 MB of cached vertices in Dam).
-enum class HostKind : uint8_t { kRecord, kF32, kU32, kU8x4, kU16x2, kU16x4, kRaw };
-struct HostFmt {
-  RenderFormat format;
-  uint32_t size;
-  HostKind kind;
-};
 
 HostFmt host_format(const Element& el) {
   const uint32_t fmt = el.type & 0x3F;
@@ -7466,8 +7473,12 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // A shader whose vertex fetches are still templates (format 0: D3D fills them
   // in for the bound declaration, which in hung mode it doesn't do; Perfect
   // Dark's quad and sprite shader) takes its layout from the declaration.
+#ifdef OUTRUN_RG_ROTATE
+  const bool templ = vsh.input_layout.has_template;
+#else
   const bool templ = std::any_of(vsh.inputs.begin(), vsh.inputs.end(),
                                  [](const Element& el) { return (el.type & 0x3F) == 0; });
+#endif
   // The live microcode's fetches are what the 360 runs (D3D patched them for
   // the bound declaration): the declaration is read instead only for
   // templates, or when the live microcode could not be read.
@@ -7642,58 +7653,81 @@ void native_draw(uint32_t dev, uint32_t prim, uint32_t count, const uint32_t* in
   // endian); fetch constants hold physical addresses, which the CPU sees at
   // 0xA0000000+. The declaration path uses SetStreamSource; UP draws read
   // up_data. Everything is decoded into one interleaved host stream.
-  std::vector<uint16_t>& keys = scratch.keys_buf;
-  std::vector<Source>& sources = scratch.sources_buf;
-  keys.clear();
+#ifdef OUTRUN_RG_ROTATE
+  // The live fetch check above reparses the layout on any change. Explicit
+  // declarations can change independently and still get built per draw.
+  const auto* cached_inputs = from_shader ? &vsh.input_layout : nullptr;
+#else
+  constexpr bool cached_inputs = false;
+#endif
+  uint32_t host_stride = 0;
+  if (!cached_inputs) {
+    scratch.keys_buf.clear();
+    scratch.hfmts_buf.clear();
+    scratch.hoffsets_buf.clear();
+    for (const Element& el : els) {
+      auto& streams = scratch.keys_buf;
+      if (std::find(streams.begin(), streams.end(), el.stream) == streams.end()) streams.push_back(el.stream);
+      scratch.hfmts_buf.push_back(host_format(el));
+      scratch.hoffsets_buf.push_back(host_stride);
+      host_stride += scratch.hfmts_buf.back().size;
+    }
+  }
+#ifdef OUTRUN_RG_ROTATE
+  if (cached_inputs) host_stride = cached_inputs->size;
+  const auto& keys = cached_inputs ? cached_inputs->streams : scratch.keys_buf;
+  const auto& hfmts = cached_inputs ? cached_inputs->formats : scratch.hfmts_buf;
+  const auto& hoffsets = cached_inputs ? cached_inputs->offsets : scratch.hoffsets_buf;
+#else
+  const auto& keys = scratch.keys_buf;
+  const auto& hfmts = scratch.hfmts_buf;
+  const auto& hoffsets = scratch.hoffsets_buf;
+#endif
+  auto& sources = scratch.sources_buf;
   sources.clear();
-  for (const Element& el : els) {
-    if (std::find(keys.begin(), keys.end(), el.stream) != keys.end()) continue;
-    keys.push_back(el.stream);
+  for (uint16_t stream : keys) {
     Source src;
     if (up_data) { src.addr = up_data; src.stride = up_stride; src.endian = 2 | 4; }
     else if (from_shader) {
-      const uint32_t d0 = g32(dev + 1152 + el.stream * 8), d1 = g32(dev + 1152 + el.stream * 8 + 4);
+      const uint32_t d0 = g32(dev + 1152 + stream * 8), d1 = g32(dev + 1152 + stream * 8 + 4);
       const uint32_t phys = d0 & 0x1FFFFFFCu;
       src.endian = d1 & 3;
-      const auto st = vsh.strides.find(el.stream);
+#ifdef OUTRUN_RG_ROTATE
+      src.stride = vsh.input_layout.strides[sources.size()];
+#else
+      const auto st = vsh.strides.find(stream);
       src.stride = st != vsh.strides.end() ? st->second : 0;
+#endif
       // A vfetch with no stride (Perfect Dark's quad shader, whose microcode D3D
       // leaves as the template here): D3D stream s is fetch slot 95 - s, so the
       // stride comes from SetStreamSource.
-      if (!src.stride && el.stream >= 80 && el.stream <= 95 && g_streams[95 - el.stream].vb)
-        src.stride = g_streams[95 - el.stream].stride;
+      if (!src.stride && stream >= 80 && stream <= 95 && g_streams[95 - stream].vb)
+        src.stride = g_streams[95 - stream].stride;
       src.addr = cpu_view_of_physical(phys, (uint32_t(lo) + vcount) * src.stride);
-    } else if (el.stream < 16 && g_streams[el.stream].vb) {
-      const uint32_t vb = g_streams[el.stream].vb;
+    } else if (stream < 16 && g_streams[stream].vb) {
+      const uint32_t vb = g_streams[stream].vb;
       // (0xE0000000+ buffers: the data is 4 KB on, as for index buffers.)
-      src.addr = gpu_view(g32(vb + 24) & ~3u) + g_streams[el.stream].offset;
-      src.stride = g_streams[el.stream].stride;
+      src.addr = gpu_view(g32(vb + 24) & ~3u) + g_streams[stream].offset;
+      src.stride = g_streams[stream].stride;
       src.endian = g32(vb + 28) & 3;
     }
     if (!src.addr || !src.stride) {
       NTRACE("skip prim {} n {}: no source for stream {} ({}; vs {:016X} decl {:08X}; fetch {:08X} {:08X}; vb {:08X} "
-             "stride {})", prim, count, el.stream, up_data ? "UP" : from_shader ? "fetch" : "decl", vsh.hash, decl,
-             g32(dev + 1152 + el.stream * 8), g32(dev + 1152 + el.stream * 8 + 4),
-             el.stream < 16 ? g_streams[el.stream].vb : 0, src.stride);
+             "stride {})", prim, count, stream, up_data ? "UP" : from_shader ? "fetch" : "decl", vsh.hash, decl,
+             g32(dev + 1152 + stream * 8), g32(dev + 1152 + stream * 8 + 4),
+             stream < 16 ? g_streams[stream].vb : 0, src.stride);
       static int logged = 0;
       if (logged++ < 12)
         REXKRNL_WARN("ORNATIVE no source: prim {} n {} stream {} ({}) vs {:016X} decl {:08X} fetch {:08X} {:08X} vb {:08X} "
-                     "stride {} offset {}", prim, count, el.stream, up_data ? "UP" : from_shader ? "fetch" : "decl",
-                     vsh.hash, decl, g32(dev + 1152 + el.stream * 8), g32(dev + 1152 + el.stream * 8 + 4),
-                     el.stream < 16 ? g_streams[el.stream].vb : 0, src.stride, el.offset);
+                     "stride {} offset {}", prim, count, stream, up_data ? "UP" : from_shader ? "fetch" : "decl",
+                     vsh.hash, decl, g32(dev + 1152 + stream * 8), g32(dev + 1152 + stream * 8 + 4),
+                     stream < 16 ? g_streams[stream].vb : 0, src.stride,
+                     std::find_if(els.begin(), els.end(), [stream](const auto& el) {
+                       return el.stream == stream;
+                     })->offset);
       ++g.skipped; ++g.skip_reason[4]; return;
     }
     sources.push_back(src);
-  }
-  std::vector<HostFmt>& hfmts = scratch.hfmts_buf;
-  std::vector<uint32_t>& hoffsets = scratch.hoffsets_buf;
-  hfmts.clear();
-  hoffsets.clear();
-  uint32_t host_stride = 0;
-  for (const Element& el : els) {
-    hfmts.push_back(host_format(el));
-    hoffsets.push_back(host_stride);
-    host_stride += hfmts.back().size;
   }
   // Textures first (their uploads may flush the ring), then room for this
   // draw's vertices, indices and constants in one go.

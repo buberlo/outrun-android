@@ -119,6 +119,8 @@ Rechecking the recorded frames at every possible start gave exact lows of 25 (fr
 
 ### Vertex and descriptor checks
 
+The Rotate caches host formats, offsets, stream order and fetch strides for the current vertex shader inputs. A change to the live fetch words reparses the inputs and rebuilds the layout. Draws still resolve buffer addresses, endian mode, replacement strides and explicit declarations dynamically. The host test checked 10,000 randomized changes with repeated and missing streams under AddressSanitizer and UndefinedBehaviorSanitizer.
+
 An ARM64 host comparison against the ordinary vertex decoder matched 18,432 buffers covering offset inputs, variable counts, padding, byte orders and formats. Tightly packed, directly compatible layouts use a contiguous word swap. Components requiring conversion or remapping still use the ordinary decoder.
 
 The renderer can keep descriptor sets between submissions in the same frame slot. A set already used by a draw stays immutable until the slot fence completes. A fresh texture assignment carries a new ID so the driver can recycle an image view handle safely. The mock test covers repeated binds, handle reuse, collisions exceeding one pool and allocation failure. The game test reached Bay Area at 1:21.41, with 2,879 matched presentations and 52 of 861 windows under 30 FPS. The lowest window began at 29.6 s. Three of the periodic samples had a 1,482 MHz big-core limit and the rest were 1,228 MHz.
@@ -172,7 +174,7 @@ The next version also checks three-component point and normal transforms. The Ro
 On an ARM64 development machine, check aliasing, arithmetic and cache collisions with the following commands.
 
 ```bash
-for test in guest_math constant_cache; do
+for test in guest_math constant_cache vertex_layout; do
   clang++ -O3 -std=c++23 -Isrc "tests/rotate/$test.cpp" -o "private/$test" && "private/$test" || exit 1
 done
 ```
