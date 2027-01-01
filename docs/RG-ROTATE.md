@@ -134,6 +134,14 @@ for test in pipeline_cache vulkan_bindings; do
 done
 ```
 
+### Presenter and CPU build checks
+
+The game renderer and the SDK presenter have separate pipelines. With the game cache warm, a 14 s harbor profile still attributed 5.44% of the process's sampled user CPU time to `CreateGuestOutputPaintPipeline` on SDLThread. Of 24,505 samples, 12.4% had incomplete call chains. In ReXGlue 0.9.0 the format checked before reusing a pipeline was never recorded after creation. This caused repeated waits, destruction and shader compilation.
+
+Apply `sdk-rotate-paint.patch` through the normal `sdk.sh prepare` and `sdk.sh android` steps before rebuilding the APK. Successful creations record the swapchain format. Format changes still trigger the existing wait and rebuild. With timing enabled, check `ROTATE_PAINT_PIPELINE` in the game log. Consecutive draws with the same effect and format should reuse the pipeline.
+
+The SDK's target helper also appended `-march=armv8-a` after the Rotate build's explicit CPU flags. The Rotate targets now omit that override when a specific architecture was requested. In the generated Ninja rules, verify that the game, hooks, native renderer and Plume use the intended final `-march`. On this unit the CPU flags include `atomics`, `asimdhp` and `asimddp`.
+
 ### Guest math checks
 
 The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output and only verifies the two math hooks. Disable it for timing.

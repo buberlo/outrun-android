@@ -485,6 +485,15 @@ elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE) AND OUTRUN_NATIV
     target_compile_definitions(outrun_plume PUBLIC PLUME_SDL_VULKAN_ENABLED)
     option(OUTRUN_RG_ROTATE "Native square display and Vulkan 1.1 renderer for RG Rotate" OFF)
     if(ANDROID AND OUTRUN_RG_ROTATE)
+        # ReXGlue adds a generic architecture after CMAKE_CXX_FLAGS. Keep
+        # the explicit, device-specific architecture from the Rotate build.
+        if(CMAKE_CXX_FLAGS MATCHES "(^| )-march=")
+            foreach(_or_target IN ITEMS outrun outrun_native)
+                get_target_property(_or_options ${_or_target} COMPILE_OPTIONS)
+                list(REMOVE_ITEM _or_options "-march=armv8-a")
+                set_property(TARGET ${_or_target} PROPERTY COMPILE_OPTIONS "${_or_options}")
+            endforeach()
+        endif()
         target_compile_definitions(outrun PRIVATE OUTRUN_RG_ROTATE=1)
         target_sources(outrun PRIVATE src/rotate/guest.cpp)
         # All guest entry points and their strong native overrides are in

@@ -1,0 +1,16 @@
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -1993,6 +1993,13 @@
+                 swapchain_effect, paint_context_.swapchain_render_pass);
+             if (swapchain_effect_pipeline.swapchain_pipeline == VK_NULL_HANDLE) {
+               guest_output_flow.effect_count = 0;
++            } else {
++              // Keep the pipeline until the existing format check invalidates it.
++              swapchain_effect_pipeline.swapchain_format = paint_context_.swapchain_render_pass_format;
++              if (g_rotate_past_timing) {
++                REXLOG_INFO("ROTATE_PAINT_PIPELINE effect {} format {}", int(swapchain_effect),
++                            int(swapchain_effect_pipeline.swapchain_format));
++              }
+             }
+           }
+         }

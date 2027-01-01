@@ -50,7 +50,7 @@ case "$1" in
       patch_series "$sdk" sdk-old-kernel sdk-commit-without-maps sdk-arm64-barriers sdk-android stereo-downmix
       touch "$sdk/.rotate-android"
     fi
-    patch_series "$sdk" sdk-rotate sdk-rotate-timing
+    patch_series "$sdk" sdk-rotate sdk-rotate-timing sdk-rotate-paint
     ;;
 
   renderer)
