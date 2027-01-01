@@ -99,6 +99,10 @@
 #include "plume_d3d12.h"
 #endif
 #include "plume_vulkan.h"
+#ifdef OUTRUN_RG_ROTATE
+#include "rotate/vulkan_bindings.h"
+#include <stdexcept>
+#endif
 #include "native_vk_output.h"
 
 #if OUTRUN_D3D12
@@ -687,7 +691,11 @@ uint32_t g_scene_w = kGuestW, g_scene_h = kGuestH;
 // HD HUD's texture threads took both fast cores of a phone for seconds at a race's start, and the game froze.
 void place_thread([[maybe_unused]] bool fast) {
 #if defined(__linux__) && defined(__aarch64__)
+#ifdef OUTRUN_RG_ROTATE
+  if (!std::getenv("OUTRUN_ROTATE_PLACEMENT")) return;
+#else
   if (!REXCVAR_GET(outrun_big_little)) return;
+#endif
   struct Cores { cpu_set_t fast, slow; bool mixed; };
   static const Cores cores = [] {
     Cores c{};
@@ -697,7 +705,11 @@ void place_thread([[maybe_unused]] bool fast) {
     std::vector<long> mhz(size_t(std::max<long>(count, 0)), 0);
     long lowest = 0, highest = 0;
     for (size_t i = 0; i < mhz.size(); ++i) {
+#ifdef OUTRUN_RG_ROTATE
+      const std::string path = fmt::format("/sys/devices/system/cpu/cpu{}/cpu_capacity", i);
+#else
       const std::string path = fmt::format("/sys/devices/system/cpu/cpu{}/cpufreq/cpuinfo_max_freq", i);
+#endif
       if (FILE* h = std::fopen(path.c_str(), "r")) {
         if (std::fscanf(h, "%ld", &mhz[i]) != 1) mhz[i] = 0;
         std::fclose(h);
@@ -877,6 +889,10 @@ struct BufferPool {
 struct Native {
   std::unique_ptr<RenderInterface> api;
   std::unique_ptr<RenderDevice> device;
+#ifdef OUTRUN_RG_ROTATE
+  outrun::rotate::Bindings pools[kFrames];
+  std::unique_ptr<RenderTexture> white_volume;
+#endif
   std::unique_ptr<RenderCommandQueue> queue;
   // Two frames in flight: frame N records into slot N % 2 while the GPU may
   // still run frame N-1. A slot's list, fence and half of the upload ring are
@@ -967,8 +983,29 @@ struct Native {
   uint32_t gamma_ramp_version = 0;
 
   std::unique_ptr<RenderPipelineLayout> layout;
+#ifdef OUTRUN_RG_ROTATE
+  // Preserve the existing texture-cache indices on the CPU. Only the 16
+  // units used by this draw ever become Vulkan descriptors.
+  struct Images {
+    VkImageView views[kTextureSlots]{};
+    void setTexture(uint32_t slot, const RenderTexture* texture, RenderTextureLayout,
+                    const RenderTextureView* view = nullptr) {
+      views[slot] = view ? static_cast<const VulkanTextureView*>(view)->vk
+                         : static_cast<const VulkanTexture*>(texture)->imageView;
+    }
+  };
+  struct Samplers {
+    VkSampler handles[kSamplerSlots]{};
+    void setSampler(uint32_t slot, const RenderSampler* sampler) {
+      handles[slot] = static_cast<const VulkanSampler*>(sampler)->vk;
+    }
+  };
+  std::unique_ptr<Images> textures = std::make_unique<Images>();
+  std::unique_ptr<Samplers> samplers = std::make_unique<Samplers>();
+#else
   std::unique_ptr<RenderDescriptorSet> textures;
   std::unique_ptr<RenderDescriptorSet> samplers;
+#endif
   std::unique_ptr<RenderSampler> default_sampler;
   std::unique_ptr<RenderTexture> white;
   // 1x1 white cube map: what TextureCube descriptor indices point at when the
@@ -3479,10 +3516,12 @@ bool ensure_device() {
     g.api = CreateVulkanInterface();
     if (g.api) g.device = g.api->createDevice(vk_name);
     if (!g.device) return fail("could not create a Vulkan device");
+#ifndef OUTRUN_RG_ROTATE
     if (!g.device->getCapabilities().bufferDeviceAddress) {
       g.device.reset();
       return fail("the Vulkan device has no buffer device addresses (the translated shaders read constants through them)");
     }
+#endif
     // AMD's Vulkan drivers have no D24S8 depth target.
     VkFormatProperties fp{};
     vkGetPhysicalDeviceFormatProperties(static_cast<VulkanDevice*>(g.device.get())->physicalDevice,
@@ -3586,6 +3625,18 @@ bool ensure_device() {
   lb.begin(false, true);
   RenderDescriptorSetBuilder tb;
   tb.begin();
+#ifdef OUTRUN_RG_ROTATE
+  for (uint32_t i = 0; i < 3; ++i) tb.addTexture(i, outrun::rotate::kUnits);
+  tb.addSampler(3, outrun::rotate::kUnits);
+  tb.end();
+  lb.addDescriptorSet(tb);
+  RenderDescriptorSetBuilder ub;
+  ub.begin();
+  for (uint32_t i = 0; i < 3; ++i)
+    ub.addRange(RenderDescriptorRange(RenderDescriptorRangeType::DYNAMIC_CONSTANT_BUFFER, i, 1, nullptr));
+  ub.end();
+  lb.addDescriptorSet(ub);
+#else
   tb.addTexture(0, kTextureSlots);
   tb.end(true, kTextureSlots);
   g.textures = tb.create(g.device.get());
@@ -3607,6 +3658,7 @@ bool ensure_device() {
     lb.addRootDescriptor(1, 4, RenderRootDescriptorType::CONSTANT_BUFFER);
     lb.addRootDescriptor(2, 4, RenderRootDescriptorType::CONSTANT_BUFFER);
   }
+#endif
   lb.end();
   g.layout = lb.create(g.device.get());
 
@@ -3621,6 +3673,9 @@ bool ensure_device() {
   // GPU time per frame (Direct3D 12 only: Vulkan timestamps would need resetting before each use).
   if (!g_vulkan) g.timestamps = g.device->createQueryPool(3 * kFrames);  // per slot: start, end; then constants-copy starts
   g.vertex_pool.flags = RenderBufferFlag::VERTEX;
+#ifdef OUTRUN_RG_ROTATE
+  g.vertex_pool.chunk = 8ull << 20; // Palm Beach uses ~4 MB. Grow in smaller chunks on 3 GB devices.
+#endif
   g.index_pool.flags = RenderBufferFlag::INDEX;
   g.index_pool.chunk = 4ull << 20;  // Dam's index lists come to ~1 MB
   if (!g_vulkan) g.prof_pool = g.device->createQueryPool(4096);
@@ -3629,7 +3684,13 @@ bool ensure_device() {
   g.const_ptr = static_cast<uint8_t*>(g.const_upload->map());
   for (uint32_t i = 0; i < kFrames; ++i) {
     g.const_gpu[i] = g.device->createBuffer(RenderBufferDesc::DefaultBuffer(
+#ifdef OUTRUN_RG_ROTATE
+        // The last dynamic offset may point at a short block. Leave room
+        // for its whole descriptor range even at the end of the ring.
+        kSlotConsts + 4096, RenderBufferFlag::CONSTANT));
+#else
         kSlotConsts, RenderBufferFlag::CONSTANT | (g_vulkan ? RenderBufferFlag::DEVICE_ADDRESSABLE : 0)));
+#endif
     g.const_lists[i] = g.queue->createCommandList();
     hang_name_list(g.const_lists[i].get(), L"OutRun constants copy " + std::to_wstring(i));
   }
@@ -3652,6 +3713,13 @@ bool ensure_device() {
         RenderTextureCopyLocation::Subresource(g.white.get()),
         RenderTextureCopyLocation::PlacedFootprint(g.upload.get(), RenderFormat::R8G8B8A8_UNORM, 1, 1, 1, 64, off));
     g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(g.white.get(), RenderTextureLayout::SHADER_READ));
+#ifdef OUTRUN_RG_ROTATE
+    g.white_volume = g.device->createTexture(RenderTextureDesc::Texture3D(1, 1, 1, 1, RenderFormat::R8G8B8A8_UNORM));
+    g.cmd->barriers(RenderBarrierStage::COPY, RenderTextureBarrier(g.white_volume.get(), RenderTextureLayout::COPY_DEST));
+    g.cmd->copyTextureRegion(RenderTextureCopyLocation::Subresource(g.white_volume.get()),
+        RenderTextureCopyLocation::PlacedFootprint(g.upload.get(), RenderFormat::R8G8B8A8_UNORM, 1, 1, 1, 64, off));
+    g.cmd->barriers(RenderBarrierStage::GRAPHICS, RenderTextureBarrier(g.white_volume.get(), RenderTextureLayout::SHADER_READ));
+#endif
     g.cmd->end();
     const RenderCommandList* l = g.cmd;
     g.queue->executeCommandLists(&l, 1, nullptr, 0, nullptr, 0, g.fence);
@@ -6460,10 +6528,12 @@ void set_common_state(uint32_t dev) {
   // command list (re-setting them every draw reset all root bindings).
   if (!g.layout_bound) {
     g.cmd->setGraphicsPipelineLayout(g.layout.get());
+#ifndef OUTRUN_RG_ROTATE
     g.cmd->setGraphicsDescriptorSet(g.textures.get(), 0);
     g.cmd->setGraphicsDescriptorSet(g.textures.get(), 1);
     g.cmd->setGraphicsDescriptorSet(g.textures.get(), 2);
     g.cmd->setGraphicsDescriptorSet(g.samplers.get(), 3);
+#endif
     g.layout_bound = true;
   }
   const uint32_t vp = dev + kDevViewport;
@@ -6569,6 +6639,9 @@ void set_common_state(uint32_t dev) {
   }
   if (vs == UINT64_MAX || ps == UINT64_MAX) return;
   alignas(16) uint32_t sh[128] = {};
+#ifdef OUTRUN_RG_ROTATE
+  outrun::rotate::Material material;
+#endif
   for (uint32_t s = 0; s < 16; ++s) {
     sh[s] = texture_slot(g_textures[s]);       // Texture2D descriptor index
     // TextureCube descriptor index (XenosRecomp's shared constants: 2D at s, 3D
@@ -6584,6 +6657,13 @@ void set_common_state(uint32_t dev) {
     }
     sh[32 + s] = cube_slot;
     sh[48 + s] = sampler_slot(dev, s, g_textures[s]);  // sampler descriptor index
+#ifdef OUTRUN_RG_ROTATE
+    material.flat[s] = g.textures->views[sh[s] == cube_slot ? 0 : sh[s]];
+    material.volume[s] = static_cast<VulkanTexture*>(g.white_volume.get())->imageView;
+    material.cube[s] = g.textures->views[cube_slot];
+    material.sampler[s] = g.samplers->handles[sh[48 + s]];
+    sh[s] = sh[16 + s] = sh[32 + s] = sh[48 + s] = s;
+#endif
   }
   // Alpha test: the translated pixel shaders clip(alpha - threshold); only
   // GREATER / GREATER_EQUAL tests map onto that, others draw untested.
@@ -6662,9 +6742,22 @@ void set_common_state(uint32_t dev) {
   }
   if (shared == UINT64_MAX) return;
   if (g_vulkan) {
+#ifdef OUTRUN_RG_ROTATE
+    auto* layout = static_cast<VulkanPipelineLayout*>(g.layout.get());
+    const auto result = g.pools[g.slot].bind(static_cast<VulkanDevice*>(g.device.get())->vk,
+        static_cast<VulkanCommandList*>(real_cmd())->vk, layout->vk,
+        layout->descriptorSetLayouts[0]->vk, layout->descriptorSetLayouts[1]->vk, material,
+        {static_cast<VulkanBuffer*>(g.const_gpu[g.slot].get())->vk, {vs, ps, shared},
+         {4096, 3584, sizeof(sh)}});
+    if (result != VK_SUCCESS) {
+      REXKRNL_ERROR("Rotate: binding draw resources failed ({})", int(result));
+      throw std::runtime_error("Vulkan draw descriptors unavailable");
+    }
+#else
     const uint64_t at = g.const_gpu[g.slot]->getDeviceAddress();
     const uint64_t addrs[3] = {at + vs, at + ps, at + shared};
     g.cmd->setGraphicsPushConstants(0, addrs, 0, sizeof(addrs));
+#endif
   } else {
     g.cmd->setGraphicsRootDescriptor(RenderBufferReference(g.const_gpu[g.slot].get(), vs), 0);
     g.cmd->setGraphicsRootDescriptor(RenderBufferReference(g.const_gpu[g.slot].get(), ps), 1);
@@ -9485,6 +9578,9 @@ uint32_t interp_most_pictures() {
 uint32_t interp_mode() {
   Interp& I = g_interp;
   I.target_hz = 60;
+#ifdef OUTRUN_RG_ROTATE
+  return 1; // No interpolated replays of raw Vulkan descriptor bindings.
+#endif
   if (I.failed || !g.out.presenter) return 1;
   const int setting = REXCVAR_GET(outrun_frame_rate);
   if (setting != 0 && setting != 1 && setting <= 60) return 1;
@@ -11137,6 +11233,9 @@ void present_frame_finish(double p0, double p1, double p2, double p3) {
   g.present_ms[0] = p1 - p0; g.present_ms[1] = p3 - p2; g.present_ms[2] = p4 - p3; g.present_ms[3] = now_ms() - p4;
   g.const_used = 0;
   g.const_dedup.clear();
+#ifdef OUTRUN_RG_ROTATE
+  if (g.pools[g.slot].recycle() != VK_SUCCESS) throw std::runtime_error("Vulkan pool reset failed");
+#endif
   drain_debug_messages("frame");
   // GPU time of that finished frame's work (submitted at once, so no CPU gaps
   // inside), logged like the Xenos backend's "ge gpu time" line every 600 frames.
@@ -11302,6 +11401,9 @@ void flush_mid_frame() {
   g.upload_used = 0;
   g.const_used = 0;
   g.const_dedup.clear();
+#ifdef OUTRUN_RG_ROTATE
+  if (g.pools[g.slot].recycle() != VK_SUCCESS) throw std::runtime_error("Vulkan pool reset failed");
+#endif
   g.cmd->begin();
   hang_list_begun();
   g_rec.bad = true;  // (Frame Rate: the first part is gone; this frame isn't replayed)

@@ -5,7 +5,7 @@ which order, and where things are. The details are in the pages it links to.
 
 The project: OutRun Online Arcade (Xbox 360) recompiled to native code. This repository is a fork of
 [CaiusCodes' PC port](https://github.com/CaiusCodes/Outrun-Online-Arcade-XBLA-PC-Recomp) that adds an Android app and
-more for ARM64. It follows version 0.9.4. The one device it was tuned on is a Samsung Galaxy A70.
+more for ARM64. It follows version 0.9.4. The Android base targets the Samsung Galaxy A70. See [RG-ROTATE.md](docs/RG-ROTATE.md) for RG Rotate builds.
 
 ## Rules
 
@@ -15,7 +15,7 @@ more for ARM64. It follows version 0.9.4. The one device it was tuned on is a Sa
    `git status` before each commit.
 3. **Never uninstall the Android app to fix something.** Uninstalling deletes the saves and the game files. Update it
    with the same signing key instead.
-4. **Say what was measured and what was not.** Only the Galaxy A70 has been tested.
+4. **Say what was measured and what was not.** See the results by device in [TUNING.md](docs/TUNING.md).
 5. Ask before rooting, flashing, changing system settings or replacing a driver. Nothing here needs it.
 
 ## 1. Identify the device

@@ -96,6 +96,9 @@ float DisplayAspect(rex::ui::Window* window) {
 
 // The frame aspect a setting asks for on this display (0: the game's own 16:9 or 4:3).
 float WantedAspect(int setting, float display) {
+#ifdef OUTRUN_RG_ROTATE
+  if (setting == 0) return 1.0f; // Auto on the square display. 4:3 remains selectable.
+#endif
   auto fit = [&](float lo, float hi, float fallback) { return display >= lo && display <= hi ? display : fallback; };
   switch (setting) {
     case 0: return display > 16.0f / 9.0f * 1.02f ? display : 0.0f;  // Auto: only wider than 16:9
@@ -116,6 +119,9 @@ float HudScale(uint8_t* base) {
   if (g_cropped.load(std::memory_order_relaxed)) return 1.0e6f;  // m = 0, as in the game's own 4:3
   const float w = LoadF(base, kScreenW), h = LoadF(base, kScreenH);
   const float k = h / 720.0f, sy = h / 480.0f;
+  // At 720x720 the 4:3 margins put Total Time against the countdown.
+  // Leave 30 px at each outside edge and 45 px more space in the middle.
+  if (g_width == 720) return sy * 1.6f;
   const bool edges = REXCVAR_GET(outrun_hud_position) == 0 || w < 1280.0f * k;
   const float m = edges ? (w * 0.5f - 520.0f * k) / sy : 80.0f;
   return m > 0.0f ? LoadF(base, kCentredLeft) / m : LoadF(base, kScaleX);
@@ -164,7 +170,8 @@ void Initialize(rex::ui::Window* window) {
     // 720 lines high and an even width at least the aspect's (3440x1440 -> 1720, 2560x1080 -> 1708,
     // 3840x1600 -> 1728, 32:9 -> 2560): the picture then fills such a display to the pixel (a frame a
     // little narrower than the display would get thin bars at its sides).
-    width = uint32_t(std::clamp(2.0 * std::ceil(360.0 * wanted - 0.01), 960.0, 3840.0));
+    const double minimum = wanted == 1.0f ? 720.0 : 960.0;
+    width = uint32_t(std::clamp(2.0 * std::ceil(360.0 * wanted - 0.01), minimum, 3840.0));
     if (width == 1280) width = 0;  // 16:9 after all
   }
   if (width && !native) {
@@ -262,17 +269,27 @@ REX_HOOK_RAW(sub_822887A8) {
 // (sub_820E0F78 then builds the projection and the frustum planes from +152 and +176.) The camera
 // setup (sub_8214C0E8) writes the aspect on its own path too.
 namespace {
-bool WidenCamera(uint8_t* base) { return g_width != 0 && base[outrun::ultrawide::kWidescreen] != 0; }
+bool WidenCamera(uint8_t* base) { return g_width == 720 || (g_width != 0 && base[outrun::ultrawide::kWidescreen] != 0); }
 float FrameAspect(uint8_t* base) {
   using namespace outrun::ultrawide;
   const float w = LoadF(base, kScreenW), h = LoadF(base, kScreenH);
   return h > 0.0f ? w / h : 16.0f / 9.0f;
+}
+// Keep the full 4:3 road width and expose more vertical scenery. The
+// guest computes its projection and clipping planes from the same fields.
+void SquareCamera(uint8_t* base, uint32_t cam) {
+  using namespace outrun::ultrawide;
+  const float horizontal = LoadF(base, cam + 164);
+  StoreF(base, cam + 152, horizontal);
+  StoreF(base, cam + 156, horizontal);
+  StoreF(base, cam + 176, 1.0f);
 }
 }  // namespace
 REX_HOOK_RAW(sub_8214EB40) {
   using namespace outrun::ultrawide;
   const uint32_t cam = ctx.r3.u32;
   __imp__sub_8214EB40(ctx, base);
+  if (g_width == 720) return SquareCamera(base, cam);
   if (!WidenCamera(base)) return;
   const float a = FrameAspect(base);
   StoreF(base, cam + 156, 2.0f * std::atan(std::tan(LoadF(base, cam + 164) * 0.5f) * a * 0.75f));
@@ -282,6 +299,7 @@ REX_HOOK_RAW(sub_8214C0E8) {
   using namespace outrun::ultrawide;
   const uint32_t cam = ctx.r3.u32;
   __imp__sub_8214C0E8(ctx, base);
+  if (g_width == 720) return SquareCamera(base, cam);
   if (WidenCamera(base)) StoreF(base, cam + 176, FrameAspect(base));
 }
 

@@ -111,8 +111,9 @@ final class TouchControls extends View {
     void update() {
         final boolean gamepad = gamepadConnected();
         if (!gamepad) asked = false;
-        final boolean wanted = asked || !gamepad;
-        final boolean racing = TouchPad.tick(wanted);
+        final boolean wanted = !RotatePad.enabled() && (asked || !gamepad);
+        final boolean racing = TouchPad.tick(wanted || RotatePad.enabled());
+        if (RotatePad.enabled()) RotatePad.driving(racing);
         final float now = TouchPad.shape();
         if (now > 0 && (now != shape || !settingsRead)) {
             if (!settingsRead) followMenus();
@@ -135,7 +136,7 @@ final class TouchControls extends View {
 
     private void release() {
         fingers.clear();
-        hold(0, 0, false, false);
+        if (!RotatePad.enabled()) hold(0, 0, false, false);
     }
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
@@ -182,7 +183,10 @@ final class TouchControls extends View {
         final boolean upright = h > w, crop = upright && narrow && canSwitch();
         if (crop != cropped) TouchPad.crop(cropped = crop);
         int wide = ViewGroup.LayoutParams.MATCH_PARENT, high = wide, top = 0, side = 0;
-        if (upright) {
+        if (RotatePad.enabled() && w == h && shape > 1f) {
+            high = Math.round(w / shape);
+            top = (h - high) / 2;
+        } else if (upright) {
             high = Math.min(Math.round(w / (crop ? 4 / 3f : shape)), h);
             top = camera();
             if (crop) {

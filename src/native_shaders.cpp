@@ -3,6 +3,9 @@
 // Native renderer shader translation on the player's PC. See native_shaders.h.
 
 #include "native_shaders.h"
+#ifdef OUTRUN_RG_ROTATE
+#include "rotate/shader_units.h"
+#endif
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -63,7 +66,11 @@ namespace {
 // 5: the CUBE instruction's source swizzle (environment-map directions).
 // 6: constants as one register file (no per-name members).
 // 7: 2D fetches with unnormalized coordinates (tx_coord_denorm) take texels.
+#ifdef OUTRUN_RG_ROTATE
+constexpr int kTranslationVersion = 1102; // fixed texture units and UBOs, Vulkan 1.1
+#else
 constexpr int kTranslationVersion = 11;
+#endif
 
 // The cache folder's translations, read into memory at start by a background thread (and each new
 // translation added as it is written), so the game thread never opens shader files: a race's first
@@ -180,6 +187,24 @@ std::string smooth_foliage(std::string text) {
 // (c17.y, c18), alpha test is always compiled in (threshold 0 = off).
 std::string patch_hlsl(std::string text, bool spirv) {
   if (spirv) {
+#ifdef OUTRUN_RG_ROTATE
+    // Select XenosRecomp's cbuffer variants for the common header and
+    // register file. Keep SPIR-V-specific entry point semantics intact.
+    auto rewrite = [&](const char* from, const char* to) {
+      if (text.find(from) == std::string::npos) throw std::runtime_error("XenosRecomp layout mismatch");
+      replace_once(text, from, to);
+    };
+    rewrite("#ifdef __spirv__", "#if 0");
+    rewrite("#ifdef __spirv__", "#if 0");
+    rewrite("DescriptorHeap[] : register(t0, space0)", "DescriptorHeap[16] : register(t0, space0)");
+    rewrite("DescriptorHeap[] : register(t0, space1)", "DescriptorHeap[16] : register(t1, space0)");
+    rewrite("DescriptorHeap[] : register(t0, space2)", "DescriptorHeap[16] : register(t2, space0)");
+    rewrite("DescriptorHeap[] : register(s0, space3)", "DescriptorHeap[16] : register(s3, space0)");
+    rewrite(", space4)", ", space1)");
+    rewrite(", space4)", ", space1)");
+    outrun::rotate::FixedUnits(text);
+    return patch_hlsl(std::move(text), false);
+#endif
     // XenosRecomp's Vulkan side: constants through buffer addresses in push
     // constants. The same shared fields (c17.y, c18) as below, and the spec
     // constants from there instead of a pipeline specialisation constant.
@@ -278,7 +303,11 @@ struct Dxc {
     std::vector<const wchar_t*> args = {L"-T", profile, L"-HV", L"2021", L"-all-resources-bound",
                                         L"-Wno-ignored-attributes", L"-Qstrip_debug"};
     if (spirv) {
+#ifdef OUTRUN_RG_ROTATE
+      args.insert(args.end(), {L"-spirv", L"-fvk-use-dx-layout", L"-fspv-target-env=vulkan1.1"});
+#else
       args.insert(args.end(), {L"-spirv", L"-fvk-use-dx-layout", L"-fspv-target-env=vulkan1.2"});
+#endif
       if (vertex) args.push_back(L"-fvk-invert-y");
     } else {
       args.push_back(L"-Qstrip_reflect");

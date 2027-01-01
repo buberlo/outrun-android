@@ -104,6 +104,19 @@ void PlaceThreads() {
     lowest = i ? std::min(lowest, mhz[i]) : mhz[i];
     highest = std::max(highest, mhz[i]);
   }
+#ifdef OUTRUN_RG_ROTATE
+  // The T618 exposes identical maximum clocks on all eight cores.
+  // Leave affinity alone unless explicitly requested for a timed comparison.
+  if (!std::getenv("OUTRUN_ROTATE_PLACEMENT")) return;
+  if (lowest == highest) {
+    for (long i = 0; i < count; ++i) {
+      std::ifstream in("/sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpu_capacity");
+      if (!(in >> mhz[i])) return;
+      lowest = i ? std::min(lowest, mhz[i]) : mhz[i];
+      highest = i ? std::max(highest, mhz[i]) : mhz[i];
+    }
+  }
+#endif
   if (lowest == highest) return;
   for (long i = 0; i < count; ++i)
     if (mhz[i] < highest) CPU_SET(i, &slow);

@@ -6,7 +6,11 @@ need_ndk
 cd "$ROOT/rexglue-sdk"
 MAP="-ffile-prefix-map=$ROOT/rexglue-sdk=rexglue-sdk"
 B=out/build/android-arm64
-cmake -S . -B $B "${NDK_CMAKE[@]}" "-DCMAKE_C_FLAGS=$ARM64_FLAGS $MAP" "-DCMAKE_CXX_FLAGS=$ARM64_FLAGS $MAP" \
+extra=()
+if [[ "$OUTRUN_RG_ROTATE" == ON ]]; then
+  extra+=("-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=-Wl,--strip-debug" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=-Wl,--strip-debug")
+fi
+cmake -S . -B $B "${extra[@]}" "${NDK_CMAKE[@]}" "-DCMAKE_C_FLAGS=$ARM64_FLAGS $MAP" "-DCMAKE_CXX_FLAGS=$ARM64_FLAGS $MAP" \
   -DCMAKE_INSTALL_PREFIX="$ROOT/sdk-android" -DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON \
   -DREXGLUE_USE_VULKAN=ON -DREXGLUE_OUTRUN_SPATIAL_FILTERS=ON -DREXGLUE_BUILD_TESTS=OFF
 cmake --build $B --parallel ${JOBS:-5}

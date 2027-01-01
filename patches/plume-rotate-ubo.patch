@@ -1,0 +1,25 @@
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -346,6 +346,9 @@
+     enum class RenderDescriptorRangeType {
+         UNKNOWN,
+         CONSTANT_BUFFER,
++#ifdef OUTRUN_RG_ROTATE
++        DYNAMIC_CONSTANT_BUFFER,
++#endif
+         FORMATTED_BUFFER,
+         READ_WRITE_FORMATTED_BUFFER,
+         TEXTURE,
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -537,6 +537,10 @@
+ 
+     static VkDescriptorType toVk(RenderDescriptorRangeType type) {
+         switch (type) {
++#ifdef OUTRUN_RG_ROTATE
++        case RenderDescriptorRangeType::DYNAMIC_CONSTANT_BUFFER:
++            return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
++#endif
+         case RenderDescriptorRangeType::CONSTANT_BUFFER:
+             return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+         case RenderDescriptorRangeType::FORMATTED_BUFFER:

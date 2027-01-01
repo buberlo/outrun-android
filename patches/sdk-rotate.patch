@@ -1,0 +1,26 @@
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -118,7 +118,10 @@
+           properties.deviceName);
+       return nullptr;
+     }
+-    if (!supported_features.vertexPipelineStoresAndAtomics) {
++    // OutRun native draws run on a separate Plume device. Keep the actual
++    // feature bit and the per-draw vertex memexport guard unchanged.
++    if (!supported_features.vertexPipelineStoresAndAtomics &&
++        rex::cvar::GetFlagByName("gpu_native") != "true") {
+       REXLOG_WARN(
+           "Vulkan device '{}' doesn't support vertexPipelineStoresAndAtomics, which "
+           "is required for Vulkan GPU emulation parity",
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -974,7 +974,8 @@
+         "D3D12 parity, but unsupported by the selected device");
+     return false;
+   }
+-  if (!device_properties.vertexPipelineStoresAndAtomics) {
++  if (!device_properties.vertexPipelineStoresAndAtomics &&
++      rex::cvar::GetFlagByName("gpu_native") != "true") {
+     REXGPU_ERROR(
+         "Vulkan vertexPipelineStoresAndAtomics is required for GPU emulation and "
+         "D3D12 parity, but unsupported by the selected device");

@@ -1,8 +1,8 @@
 /ROM/
-/private/
+/private
 /OutRun Online Arcade Setup/
-/out/
-/generated/default/
+/out
+/generated/default
 /metadata/
 /CMakeUserPresets.json
 *.log
@@ -33,3 +33,12 @@ __pycache__/
 *.zip
 *.zip.sha256
 *.pdb
+*.xex
+*.apk
+*.p12
+*.keystore
+*.jks
+*.stfs
+*.7z
+/58410968*
+/.DS_Store

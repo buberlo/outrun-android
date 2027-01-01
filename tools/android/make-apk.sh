@@ -6,6 +6,11 @@
 set -e
 . "$(dirname "$0")/env.sh"
 APP_ID=${APP_ID:-outrun.recomp}
+if [[ "$OUTRUN_RG_ROTATE" == ON && -z "$KEY" ]]; then
+  umask 077
+  mkdir -p "$HOME/.android"
+  KEY="$HOME/.android/outrun-rotate-private.p12"
+fi
 KEY=${KEY:-$ROOT/outrun-apk-key.p12}
 TOOLS=${ANDROID_HOME:-}/build-tools/${BUILD_TOOLS:-35.0.0}
 ANDROID_JAR=${ANDROID_JAR:-${ANDROID_HOME:-}/platforms/android-35/android.jar}

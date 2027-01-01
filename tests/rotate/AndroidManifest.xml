@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="outrun.rotate.check">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34"/>
+    <application android:label="Rotate display check" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:extractNativeLibs="true">
+        <activity android:name=".Check" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|screenLayout|density"/>
+    </application>
+</manifest>

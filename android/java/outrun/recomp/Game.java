@@ -34,13 +34,14 @@ public class Game extends SDLActivity {
     }
 
     @Override protected void onPause() {
-        if (touch != null) touch.pause();
+        if (touch != null) { RotatePad.clear(); touch.pause(); }
         super.onPause();
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (focus) fullScreen();
+        else if (touch != null) RotatePad.clear();
     }
 
     // Who plays: a touch calls the controls back, a gamepad's button or stick sends them away (TouchControls).
@@ -51,6 +52,7 @@ public class Game extends SDLActivity {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (touch != null && RotatePad.key(e)) return true;
         if (touch != null && KeyEvent.isGamepadButton(e.getKeyCode())) touch.gamepadUsed();
         return super.dispatchKeyEvent(e);
     }
@@ -59,6 +61,7 @@ public class Game extends SDLActivity {
             MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS, MotionEvent.AXIS_BRAKE};
 
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (touch != null && RotatePad.motion(e)) return true;
         if (touch != null && e.isFromSource(InputDevice.SOURCE_JOYSTICK))
             for (int axis : AXES)
                 if (Math.abs(e.getAxisValue(axis)) > 0.4f) { touch.gamepadUsed(); break; }

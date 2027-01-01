@@ -6,9 +6,14 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ARM64_FLAGS=${ARM64_FLAGS:-"-march=armv8.2-a+crypto+fp16+dotprod -mtune=cortex-a76"}
 API=30  # Android 11, the oldest version the APK installs on
 STAGE=$ROOT/apk/lib/arm64-v8a  # the libraries make-apk.sh packs
-LLVM=${ANDROID_NDK:-}/toolchains/llvm/prebuilt/linux-x86_64
+case "$(uname -s)" in
+  Darwin) NDK_HOST=darwin-x86_64 ;;
+  Linux) NDK_HOST=linux-x86_64 ;;
+  *) echo "Unsupported Android build host" >&2; exit 1 ;;
+esac
+LLVM=${ANDROID_NDK:-}/toolchains/llvm/prebuilt/$NDK_HOST
 need_ndk() {
-  [ -x "$LLVM/bin/clang" ] || { echo "Set ANDROID_NDK to the folder of the Linux NDK r28c"; exit 1; }
+  [ -x "$LLVM/bin/clang" ] || { echo "Set ANDROID_NDK to an NDK for $NDK_HOST"; exit 1; }
   NDK_CMAKE=(-G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK/build/cmake/android.toolchain.cmake"
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API -DANDROID_STL=c++_shared)
 }

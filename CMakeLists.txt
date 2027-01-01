@@ -214,7 +214,7 @@ else()
 endif()
 
 rexglue_setup_target(outrun GPU_PLUGINS xenos)
-if(APPLE)
+if(APPLE OR (ANDROID AND CMAKE_HOST_APPLE))
     # macOS file systems are case-insensitive: with the project root as a -I
     # path, its VERSION file stands in for the standard <version> header. The
     # root is needed only for "generated/..." includes: -iquote.
@@ -483,6 +483,11 @@ elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE) AND OUTRUN_NATIV
     set_property(SOURCE src/native_vk_output.cpp src/native_gpu.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
                  "${OUTRUN_SDK_PREFIX}/include/renderdoc")
     target_compile_definitions(outrun_plume PUBLIC PLUME_SDL_VULKAN_ENABLED)
+    option(OUTRUN_RG_ROTATE "Native square display and Vulkan 1.1 renderer for RG Rotate" OFF)
+    if(ANDROID AND OUTRUN_RG_ROTATE)
+        target_compile_definitions(outrun PRIVATE OUTRUN_RG_ROTATE=1)
+        target_compile_definitions(outrun_plume PUBLIC OUTRUN_RG_ROTATE=1)
+    endif()
     # The SDK links volk (libvolk.a) into the game: Plume's Vulkan backend uses that copy.
     target_compile_definitions(outrun_plume PRIVATE PLUME_EXTERNAL_VOLK)
     target_compile_options(outrun_plume PRIVATE -w)

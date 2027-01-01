@@ -1,4 +1,10 @@
-# OutRun Online Arcade on Android and ARM64
+# OutRun Online Arcade on the RG Rotate
+
+See the [RG Rotate build and installation guide](docs/RG-ROTATE.md) for the native Android build, square display, controls and tests. The game reached Palm Beach and Bay Area on stock Mali Vulkan. [Race measurements](docs/TUNING.md#results-by-device) are still below the sustained 30 FPS target.
+
+This branch builds on [ARM-ed2097's Android port](https://github.com/ARM-ed2097/OutRun-Online-Arcade-Android-ARM64/tree/5f64eae015218a752d54ba8e44fe58bc43445085).
+
+## OutRun Online Arcade on Android and ARM64
 
 > **Agents:** start with [AGENTS.md](AGENTS.md). It explains how to adapt this build to another device.
 
