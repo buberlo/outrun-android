@@ -100,6 +100,7 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Native renderer with SDK presentation only, uncapped | 2537–6124 | 41.2 | 21 | 33.2 ms | 132.8 ms | 490 MiB | 33.5–33.6 °C |
 | Same APK, 34 FPS driving limit | 2534–5457 | 33.6 | 28 | 33.2 ms | 66.4 ms | 490 MiB | 33.5–33.6 °C |
 | Cached vertex layouts and shader slots, sampler lookup changes, 34 FPS | 2446–5401 | 33.9 | 31 | 33.2 ms | 99.6 ms | 489 MiB | 32.4–33.4 °C |
+| Same APK, bounded recovery at 34 FPS | 2452–5418 | 34.0 | 31 | 33.2 ms | 83.0 ms | 490 MiB | 33.4–33.6 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -180,6 +181,16 @@ The same APK with `OUTRUN_ROTATE_LIMIT=34` reached the gate at the same 1:21.37 
 At `ff5d9be` the 87.09-second comparison met 30 FPS for the first time. SurfaceFlinger confirmed all 2,956 timestamps, with no skipped presentation IDs or repeated guest frames. The 100 ms grid had a low of 32 across 861 windows. The lowest exact count was 31 at 64.44 s. The gate arrived 89.31 seconds after the stage marker, with 1:21.37 on the race clock. Of the display intervals, 97.77% were within 34 ms. A 99.6 ms gap was still visible in the trace.
 
 This run started after a long idle period. The sampled SoC temperature rose from 45.7 to 63.6 °C. All 19 samples showed a 1,872 MHz limit on CPU 6. The test used the previous compiler profile, so it cannot isolate the effect of the latest renderer changes or establish the minimum on a warm device.
+
+A second run enabled `OUTRUN_ROTATE_RECOVERY=1` on the same APK. The SoC sensor ranged from 62.8 to 76.0 °C. All 2,967 presentations matched over 87.11 s. The exact low was again 31 at 64.43 s. The gate time was 1:21.38, 98.58% of gaps were within 34 ms and the longest gap was 83.0 ms. This single comparison does not establish a repeatable advantage.
+
+### Alertable waits
+
+The SDK's alertable wait loop checks for callbacks at most a millisecond apart while the thread is asleep. Rounding the remaining time down to whole milliseconds made a thread poll during the final fraction of each wait. The Rotate patch keeps the steady clock's precision for the internal condition waits. The public timeouts, callback checks and handling of infinite waits are unchanged.
+
+Run `bash tools/rotate/check-arm64.sh "$SERIAL" --runtime` after installing the APK. In addition to the standalone tests, this runs signal, timeout, auto-reset and multi-event checks against the installed SDK. It reports thread CPU time as well as elapsed time for one hundred 5 ms alertable waits. Run it outside timed races.
+
+On this unit the original runtime used 61.87 ms of thread CPU during 502.21 ms elapsed. With the patch the same probe used 4.87 ms during 509.35 ms. Both passed the functional checks. The two signed APKs used the same compiler profile. Only `librexruntime.so` differed among the packaged files outside signing metadata.
 
 ### Guest math checks
 

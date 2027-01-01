@@ -1,0 +1,62 @@
+--- a/src/core/threading_posix.cpp
++++ b/src/core/threading_posix.cpp
+@@ -234,5 +234,6 @@
+   virtual bool Signal() = 0;
+
+-  WaitResult Wait(std::chrono::milliseconds timeout) {
++  template <typename Duration>
++  WaitResult Wait(Duration timeout) {
+     bool executed;
+     auto predicate = [this] { return this->signaled(); };
+@@ -252,5 +253,5 @@
+       executed = true;
+     } else {
+-      if (timeout == std::chrono::milliseconds::max()) {
++      if (timeout == Duration::max()) {
+         cond_.wait(lock, predicate);
+         executed = true;  // Did not time out;
+@@ -267,7 +268,8 @@
+   }
+
++  template <typename Duration>
+   static std::pair<WaitResult, size_t> WaitMultiple(std::vector<PosixConditionBase*>&& handles,
+                                                     bool wait_all,
+-                                                    std::chrono::milliseconds timeout) {
++                                                    Duration timeout) {
+     assert_true(!handles.empty());
+
+@@ -278,5 +280,5 @@
+
+     auto start_time = std::chrono::steady_clock::now();
+-    auto end_time = (timeout == std::chrono::milliseconds::max())
++    auto end_time = (timeout == Duration::max())
+                         ? std::chrono::steady_clock::time_point::max()
+                         : start_time + timeout;
+@@ -358,5 +360,5 @@
+       }
+
+-      if (timeout == std::chrono::milliseconds::max()) {
++      if (timeout == Duration::max()) {
+         std::this_thread::sleep_for(std::chrono::milliseconds(1));
+       } else {
+@@ -997,14 +999,13 @@
+ }
+
+-std::chrono::milliseconds ComputeAlertableWaitTimeout(
++std::chrono::steady_clock::duration ComputeAlertableWaitTimeout(
+     std::chrono::steady_clock::time_point deadline) {
+   if (deadline == std::chrono::steady_clock::time_point::max()) {
+     return kAlertablePollSlice;
+   }
+-  auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+-      deadline - std::chrono::steady_clock::now());
+-  if (remaining <= std::chrono::milliseconds::zero()) {
+-    return std::chrono::milliseconds::zero();
+-  }
+-  return std::min(remaining, kAlertablePollSlice);
++  // Keep the last fraction of the alertable slice. Truncating it to
++  // milliseconds makes the GPU command reader poll until the deadline.
++  using Duration = std::chrono::steady_clock::duration;
++  const auto remaining = deadline - std::chrono::steady_clock::now();
++  return std::min<Duration>(std::max(remaining, Duration::zero()), kAlertablePollSlice);
+ }
