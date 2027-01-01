@@ -95,6 +95,7 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Reuse material descriptors between submissions, 34 FPS while driving | 2429–5307 | 33.1 | 26 | 49.8 ms | 83.0 ms | 528 MiB | 33.3–33.4 °C |
 | Reuse the presenter pipeline, ARMv8.2 and transforms, uncapped | 2461–6102 | 41.8 | 23 | 33.2 ms | 99.5 ms | 548 MiB | 33.3–33.6 °C |
 | Native renderer with SDK presentation only, uncapped | 2537–6124 | 41.2 | 21 | 33.2 ms | 132.8 ms | 490 MiB | 33.5–33.6 °C |
+| Same APK, 34 FPS driving limit | 2534–5457 | 33.6 | 28 | 33.2 ms | 66.4 ms | 490 MiB | 33.5–33.6 °C |
 
 SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903, 2,951 and 3,093 presentations respectively for the six rows following texture eviction. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
 
@@ -159,6 +160,8 @@ The native renderer takes over at frame 1. The Rotate previously initialized the
 After applying `sdk-rotate-native.patch`, the test ran with the previous game's identical native library and the switch set manually. It reached Bay Area at 1:21.37 and displayed the full square HUD, bridge and traffic. All 3,587 frames matched SurfaceFlinger over 87.09 seconds, with a single skipped presentation ID. The peak sampled process PSS fell from 548 to 490 MiB. Android's system-wide available memory stayed above 814 MiB during the capture. A driver allocation and an app PSS sample measure different things.
 
 There were 36 of 861 windows below 30 FPS. The harbor dropped to 26 FPS around 29.6 s with the fast cores limited to 1.23 GHz and no swap I/O in the following sample. The lowest second started at 42.0 s, coinciding with 5,550 pages swapped in, 5,239 swapped out and four allocation stalls across Android. These counters do not isolate the cause. The memory savings alone did not establish a stable frame rate.
+
+The same APK with `OUTRUN_ROTATE_LIMIT=34` reached the gate at the same 1:21.37 game time. All 2,924 distinct frames matched SurfaceFlinger over 87.09 seconds, 96.24% of gaps were within 34 ms and 3 of 861 windows fell below 30. The lowest grid sample was 29. The exact low was 28 FPS at 29.68 s. Process swap PSS stayed under 1 MiB. This result misses the target even though the 34 FPS limit substantially reduced the frequency of slow windows on this run.
 
 ### Guest math checks
 
