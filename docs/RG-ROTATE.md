@@ -78,8 +78,12 @@ Single-player F50 with a temporary input script holding the accelerator, origina
 | Reuse texture lookups and disable SDL polling sentinel | 1760–4268 | 28.8 | 19 | 49.8 ms | 116.1 ms | 544 MiB | 33.3–33.4 °C |
 | Train on a race and rebuild with the profile | 2135–5020 | 33.1 | 22 | 49.8 ms | 99.6 ms | 539 MiB | 33.2–34.2 °C |
 | Same profile, skip unused texture units | 1833–4500 | 30.6 | 20 | 49.8 ms | 116.1 ms | 538 MiB | 33.3–33.4 °C |
+| Reuse reflection faces before building their draw lists, native indexed draw experiment | 1800–4702 | 33.3 | 21 | 49.8 ms | 99.7 ms | 531 MiB | 33.4 °C |
+| Same settings with direct local function calls | 1779–4729 | 33.9 | 22 | 49.8 ms | 99.6 ms | 534 MiB | 33.4 °C |
 
-The last three runs matched all 2,509, 2,886 and 2,668 presentations respectively in SurfaceFlinger. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
+SurfaceFlinger matched all 2,509, 2,886, 2,668, 2,903 and 2,951 presentations respectively for the last five rows. The compiler discarded stale counts in four functions after the shader changes. The unit test and independent disassembly agreed for 370 cached shader modules, with at most four sampled slots per module. The first run with this change was slower, so it needs a matched profile comparison.
+
+The two native draw trials used `OUTRUN_ROTATE_NATIVE_DRAW=1` in the temporary `env.txt`. This skips Xenos packet generation for two indexed draw call sites while the native device owns rendering. Leave it unset for normal packet processing. Reflection reuse only skips a face renderer when the existing cube has already been accepted for reuse and the guest loop index agrees with the resolve order. Both runs entered Bay Area at 1:21.39 on the race clock. The slowest section was still near 30 seconds.
 
 The default profile prioritizes the slowest seconds and shorter stalls. Android schedules the threads. The game uses the Android base's ARMv8 instruction selection with Cortex-A75 tuning. Old textures are eligible for release after 360 unused frames. During a race, large DXT scene textures with 30 unchanged checks in a row are checked once every four frames. Their first rewrite may appear up to three frames late. Checking resumes immediately after a gap or detected rewrite. Use `rotate_texture_interval = 1` in the app's `outrun.toml` for a check on every frame. HUD and controller atlases stay on the original path.
 

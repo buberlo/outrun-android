@@ -486,6 +486,9 @@ elseif((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID OR APPLE) AND OUTRUN_NATIV
     option(OUTRUN_RG_ROTATE "Native square display and Vulkan 1.1 renderer for RG Rotate" OFF)
     if(ANDROID AND OUTRUN_RG_ROTATE)
         target_compile_definitions(outrun PRIVATE OUTRUN_RG_ROTATE=1)
+        # All guest entry points and their strong native overrides are in
+        # libmain. Resolve intra-DSO calls directly on the two A75 cores.
+        target_link_options(outrun PRIVATE -Wl,-Bsymbolic-functions)
         target_compile_definitions(outrun_plume PUBLIC OUTRUN_RG_ROTATE=1)
         # Keep instrumentation local to the game and drawing code. Rebuilding
         # every dependency would change the workload we are trying to measure.

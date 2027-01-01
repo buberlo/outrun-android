@@ -13360,6 +13360,16 @@ extern "C" REX_FUNC(sub_82286760) {
       // triangle's winding so the whole disc was culled).
       const uint32_t addr = gpu_view(g32(ibo + 24) & (wide ? ~3u : ~1u));  // 0xE0000000+ buffers: data is 4 KB on
       native_draw(dev, prim, count, nullptr, base_vertex, 0, 0, 0, !wide, addr + start * (wide ? 4 : 2), wide);
+#ifdef OUTRUN_RG_ROTATE
+      static const bool skip_packets = std::getenv("OUTRUN_ROTATE_NATIVE_DRAW") != nullptr;
+      if (skip_packets && (ctx.lr == 0x820E1630 || ctx.lr == 0x820F0C88) &&
+          (*gptr(dev + 10941) & 2)) {
+        // Native draw has consumed the current state. Clear all five D3D dirty
+        // masks as the guest flush would, without building unused Xenos packets.
+        std::memset(gptr(dev), 0, 5 * sizeof(uint64_t));
+        return;
+      }
+#endif
     }
   }
   __imp__sub_82286760(ctx, base);
@@ -13460,6 +13470,16 @@ extern "C" REX_FUNC(sub_822989A0) {
   }
   __imp__sub_822989A0(ctx, base);
 }
+
+#ifdef OUTRUN_RG_ROTATE
+// The face renderer owns its temporary matrix stack. Leave the outer loop,
+// camera setup and resolve (including its face-order check) running normally.
+extern "C" REX_FUNC(sub_820F13B8) {
+  if (NATIVE_ON() && ctx.lr == 0x820F1890 && ctx.r29.u32 == g_refl.face_index &&
+      !g_refl.face_mismatch && refl_skipped_face()) return;
+  __imp__sub_820F13B8(ctx, base);
+}
+#endif
 
 // The car reflection's pass (docs/REFLECTIONS.md): six faces drawn and resolved into the cube.
 extern "C" REX_FUNC(sub_820F1688) {
