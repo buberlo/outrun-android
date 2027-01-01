@@ -144,7 +144,9 @@ The SDK's target helper also appended `-march=armv8-a` after the Rotate build's 
 
 ### Guest math checks
 
-The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output and only verifies the two math hooks. Disable it for timing.
+The ARM math test entered Bay Area at 1:21.38, with 96.1% of displayed intervals under 34 ms. A separate diagnostic run set `OUTRUN_ROTATE_VERIFY=1` to compare the ARM results to the original code while playing. The main thread logged 4.4 million matching matrix products and 9.6 million matching constant updates up to the harbor, with no mismatch reported. This diagnostic uses the original routines for output. Disable it for timing.
+
+The next version also checks three-component point and normal transforms. The Rotate verified 3.1 million points, 1.6 million normals, 6 million matrices and 13.8 million constant updates on the main thread through 40 seconds of driving. The log reported no mismatch and exactly one final pipeline creation for effect 0, format 37, across 4,170 displayed frames. The verification launch was separate from the scored run.
 
 On an ARM64 development machine, check aliasing, arithmetic and cache collisions with the following commands.
 

@@ -31,6 +31,24 @@ int main() {
       put(left, i, a[i] = number(rnd));
       put(right, i, b[i] = number(rnd));
     }
+    if (n == 0) for (int i = 3; i < 16; i += 4) put(right, i, b[i] = 0);
+    for (bool point : {false, true}) {
+      Matrix expected = left, actual = left;
+      auto coord = [&](int i) {
+        float r = b[i + 8] * a[2];
+        if (point) r += b[i + 12];
+        r = a[1] * b[i + 4] + r;
+        return a[0] * b[i] + r;
+      };
+      const float w = coord(3);
+      float inv = 1.f / w;
+      float next = inv * -(w * inv - 1.f) + inv;
+      if (next == next) inv = next * -(w * next - 1.f) + next;
+      for (int i = 0; i < 3; ++i) put(expected, i, point ? coord(i) * inv : coord(i));
+      if (point) transform3<true>(actual.data(), actual.data(), right.data());
+      else transform3<false>(actual.data(), actual.data(), right.data());
+      assert(actual == expected);
+    }
     for (int i = 0; i != 16; ++i) {
       auto prod = [&](int k) { return a[(i & ~3) + k] * b[4 * k + (i & 3)]; };
       put(result, i, (prod(0) + prod(1)) + (prod(2) + prod(3)));

@@ -21,6 +21,26 @@ void compare(const char* name, unsigned& calls, bool equal) {
 }
 } // namespace
 
+template <bool point, typename Original>
+static void transform(PPCContext& ctx, uint8_t* base, Original original) {
+  const uint32_t out = ctx.r3.u32, v = ctx.r4.u32, m = ctx.r5.u32;
+  if ((out & 3) || out > 0xfffffff4u || v > 0xfffffff4u || m > 0xffffffc0u)
+    return original(ctx, base);
+  ctx.fpscr.enableFlushMode();
+  if (verify()) {
+    uint8_t expected[12];
+    outrun::rotate::transform3<point>(expected, base + v, base + m);
+    original(ctx, base);
+    static thread_local unsigned calls;
+    compare(point ? "point" : "normal", calls, !std::memcmp(expected, base + out, 12));
+    return;
+  }
+  outrun::rotate::transform3<point>(base + out, base + v, base + m);
+}
+
+REX_HOOK_RAW(sub_822A7D88) { transform<true>(ctx, base, __imp__sub_822A7D88); }
+REX_HOOK_RAW(sub_822A7F30) { transform<false>(ctx, base, __imp__sub_822A7F30); }
+
 REX_HOOK_RAW(sub_822A8120) {
   const uint32_t out = ctx.r3.u32, a = ctx.r4.u32, b = ctx.r5.u32;
   if ((out & 3) || out > 0xffffffc0u || a > 0xffffffc0u || b > 0xffffffc0u)

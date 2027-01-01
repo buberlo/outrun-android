@@ -17,6 +17,30 @@ inline float32x4_t load_row(const uint8_t* src) {
   return vreinterpretq_f32_u8(vrev32q_u8(vld1q_u8(src)));
 }
 
+// Read and write exactly three guest floats, even at the end of a page.
+// The generated vector routines use separate operations and two reciprocal
+// refinements. Keep their order, including the fallback for zero W.
+template <bool point>
+inline void transform3(uint8_t* dst, const uint8_t* src, const uint8_t* matrix) {
+#pragma clang fp contract(off)
+  uint8x16_t xyz = vdupq_n_u8(0);
+  std::memcpy(&xyz, src, 12);
+  const auto v = vreinterpretq_f32_u8(vrev32q_u8(xyz));
+  auto r = vmulq_laneq_f32(load_row(matrix + 32), v, 2);
+  if constexpr (point) r = vaddq_f32(r, load_row(matrix + 48));
+  r = vaddq_f32(vmulq_laneq_f32(load_row(matrix + 16), v, 1), r);
+  r = vaddq_f32(vmulq_laneq_f32(load_row(matrix), v, 0), r);
+  if constexpr (point) {
+    const float w = vgetq_lane_f32(r, 3);
+    const float initial = 1.0f / w;
+    const float step = initial * -(w * initial - 1.0f) + initial;
+    const float refined = step * -(w * step - 1.0f) + step;
+    r = vmulq_n_f32(r, step == step ? refined : initial);
+  }
+  const auto result = vrev32q_u8(vreinterpretq_u8_f32(r));
+  std::memcpy(dst, &result, 12);
+}
+
 // Xbox matrices are row major and big endian. Group each four-term sum
 // exactly as the generated DPPS reduction does. Keep both inputs alive for
 // in-place products and avoid fused multiply-add rounding differences.
